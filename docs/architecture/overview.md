@@ -68,11 +68,11 @@ These need answers, ideally as decision records. Those marked *blocks M1* should
 
 | # | Question | Notes |
 | --- | --- | --- |
-| 1 | Which MCP transports do we support first? *(blocks M1)* | Likely stdio and Streamable HTTP. Agents and servers may use different ones. |
-| 2 | Use an existing Rust MCP library, or write our own protocol layer? *(blocks M1)* | The official Rust SDK is an option. Check how complete it is. |
-| 3 | Which async runtime and HTTP stack? *(blocks M1)* | Tokio is the common choice. |
-| 4 | How do we name merged tools so two servers can't clash? *(blocks M1)* | For example, a prefix per server. |
-| 5 | Config file format? *(blocks M1)* | TOML is common in Rust projects. |
+| 1 | Which MCP transports do we support first? *(blocks M1)* | Proposed in [ADR 0003](../decisions/0003-mcp-transports.md): stdio and Streamable HTTP on both sides, protocol 2026-07-28 with 2025-11-25 fallback. |
+| 2 | Use an existing Rust MCP library, or write our own protocol layer? *(blocks M1)* | Proposed in [ADR 0004](../decisions/0004-use-official-rust-mcp-sdk.md): the official SDK, rmcp, after a short spike. |
+| 3 | Which async runtime and HTTP stack? *(blocks M1)* | Proposed in [ADR 0005](../decisions/0005-async-runtime-and-http-stack.md): Tokio, axum and reqwest. |
+| 4 | How do we name merged tools so two servers can't clash? *(blocks M1)* | Proposed in [ADR 0006](../decisions/0006-tool-naming.md): always `server__tool`; refuse to start on a clash. |
+| 5 | Config file format? *(blocks M1)* | Proposed in [ADR 0007](../decisions/0007-config-format.md): TOML, unknown keys are an error. |
 | 6 | Where is the audit log stored? | A file (for example JSON Lines) first, maybe SQLite later. |
 | 7 | How do agents identify themselves? | A key per agent, in a header or connection setting. |
 | 8 | Where do secrets come from? | Environment variables first; files or a secret manager later. |
