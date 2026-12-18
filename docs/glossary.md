@@ -1,0 +1,30 @@
+# Glossary
+
+> Status: Draft · Last updated: 2026-12-18
+
+Words we use across Naka's code and docs. Use these terms consistently; add new ones here when they appear.
+
+| Term | Meaning |
+| --- | --- |
+| **Agent** | An AI application that calls tools: Claude, Cursor, or a custom program. In Naka, each agent has its own identity and rules. |
+| **Allow-list** | The servers and tools one agent is permitted to use. Anything not on it is denied. |
+| **Audit log** | Naka's ordered record of every tool call: who, what, inputs, decision, result, timing. |
+| **Decision** | The result of the policy check for one call: *allow* or *deny*, with a reason. |
+| **Decision record (ADR)** | A short document in [decisions/](decisions/README.md) explaining a big technical choice. |
+| **Downstream** | The agent side of Naka. Agents are downstream clients. |
+| **Gateway** | What Naka is: a single entry point that sits between agents and MCP servers. |
+| **MCP** | [Model Context Protocol](https://modelcontextprotocol.io/), the open protocol agents use to discover and call tools. |
+| **MCP client** | The part of an agent that speaks MCP. Naka acts as an MCP client towards upstream servers. |
+| **MCP server** | A program that offers tools (and other things) over MCP, such as a GitHub or database server. Naka acts as one MCP server towards agents. |
+| **Naka** | This project. *Naka* is the word used in India for a roadside checkpoint. |
+| **Plugin** | A WebAssembly module that adds a custom rule to the policy engine. |
+| **Policy engine** | The part of Naka that decides allow or deny for each call, using allow-lists, rate limits and plugins. |
+| **Rate limit** | A cap on how many calls an agent may make to a tool in a time window. |
+| **Replay** | Stepping through an agent's past session, call by call, from the audit log. |
+| **Secret injection** | Naka adding credentials to an upstream request, so the agent never holds them. |
+| **Session** | One connection from an agent to Naka, from start to end. The unit shown in replay. |
+| **Tool** | One action an MCP server offers, such as `create_issue` or `run_query`. |
+| **Tool call** | One request from an agent to run a tool with given inputs. |
+| **Transport** | How MCP messages travel, for example stdio (a local process) or Streamable HTTP. |
+| **Upstream** | The MCP server side of Naka. Real servers are upstream. |
+| **WASM** | WebAssembly, a portable, sandboxed binary format that many languages can compile to. |

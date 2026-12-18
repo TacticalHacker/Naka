@@ -1,0 +1,80 @@
+# Architecture overview
+
+> Status: Draft · Last updated: 2026-12-18
+
+**Everything on this page is proposed.** No code exists yet. This page describes the shape we're aiming for, so that milestone 1 starts in the right direction. Settled choices are recorded in [decisions/](../decisions/README.md).
+
+## The big picture
+
+Naka is a single binary. To agents, it looks like one MCP server. To the real MCP servers, it looks like one MCP client.
+
+```
+  Agents (Claude, Cursor, custom)
+            │  MCP
+            ▼
+  ┌─────────────────── Naka ───────────────────┐
+  │  Listener      accepts agent connections   │
+  │     ▼                                      │
+  │  Identity      which agent is this?        │
+  │     ▼                                      │
+  │  Policy        allow-list, rate limit,     │──▶ Audit log ──▶ Replay page
+  │     │          WASM rule plugins           │    (every call and decision)
+  │     ▼                                      │
+  │  Secrets       add credentials             │
+  │     ▼                                      │
+  │  Router        pick the upstream server    │
+  └────────────────────────────────────────────┘
+            │  MCP
+            ▼
+  MCP servers (GitHub, Jira, database, ...)
+```
+
+## Components
+
+| Component | Job | Milestone |
+| --- | --- | --- |
+| **Listener** | Accepts MCP connections from agents | 1 |
+| **Router** | Knows which upstream server owns which tool; merges tool lists; forwards calls | 1 |
+| **Upstream connections** | Keeps connections to the real MCP servers | 1 |
+| **Audit log** | Records every call, decision and result, in order | 1 |
+| **Identity** | Works out which agent is calling | 2 |
+| **Policy engine** | Applies allow-lists, rate limits, then plugins; returns allow or deny with a reason | 2, 3 |
+| **Secrets** | Stores credentials; adds them to upstream requests only | 2 |
+| **Plugin host** | Runs WASM rule plugins in a sandbox with limits | 3 |
+| **Replay page** | Web page that reads the audit log and steps through a session | 4 |
+| **Config** | One file describing agents, servers, secrets references and rules | 1 onwards |
+
+## Life of a tool call
+
+1. An agent connects to Naka and asks for the list of tools.
+2. Naka works out who the agent is, and returns only the tools that agent is allowed to see.
+3. The agent calls a tool.
+4. The **policy engine** checks, in order: is the tool on this agent's allow-list, is the agent within its rate limit, and do the rule plugins allow it. The first "deny" wins.
+5. If allowed, Naka adds the right **secrets** and forwards the call to the upstream server.
+6. The result comes back. Plugins may inspect or mask it before it reaches the agent (later milestone).
+7. The **audit log** records the call, every decision and the result, whether it was allowed or not.
+
+## Design principles
+
+- **Deny by default.** An agent sees and calls nothing unless allowed.
+- **Fail closed.** If a rule can't be checked (plugin crashes, times out), the call is denied.
+- **Agents never hold secrets.** Credentials are only ever in Naka and in upstream requests.
+- **Log everything, including denials.** A refused call is as important to record as an allowed one.
+- **One binary, one config file.** No database or extra service needed to get started.
+
+## Open questions
+
+These need answers, ideally as decision records. Those marked *blocks M1* should be settled before milestone 1 starts.
+
+| # | Question | Notes |
+| --- | --- | --- |
+| 1 | Which MCP transports do we support first? *(blocks M1)* | Likely stdio and Streamable HTTP. Agents and servers may use different ones. |
+| 2 | Use an existing Rust MCP library, or write our own protocol layer? *(blocks M1)* | The official Rust SDK is an option. Check how complete it is. |
+| 3 | Which async runtime and HTTP stack? *(blocks M1)* | Tokio is the common choice. |
+| 4 | How do we name merged tools so two servers can't clash? *(blocks M1)* | For example, a prefix per server. |
+| 5 | Config file format? *(blocks M1)* | TOML is common in Rust projects. |
+| 6 | Where is the audit log stored? | A file (for example JSON Lines) first, maybe SQLite later. |
+| 7 | How do agents identify themselves? | A key per agent, in a header or connection setting. |
+| 8 | Where do secrets come from? | Environment variables first; files or a secret manager later. |
+| 9 | Which WASM runtime and plugin interface? | See [ADR 0002](../decisions/0002-policy-rules-as-wasm-plugins.md). |
+| 10 | How are MCP features beyond tools handled (resources, prompts, sampling)? | Pass through, block, or apply rules? |
