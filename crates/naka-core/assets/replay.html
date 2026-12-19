@@ -69,6 +69,11 @@
   .msg { color: var(--muted); font-size: 13px; padding: 4px 0 8px;
          font-family: ui-monospace, Menlo, monospace; cursor: pointer; }
   .msg pre { margin-top: 6px; color: var(--text); }
+  .empty { background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+           padding: 16px 20px; }
+  .empty h2 { font-size: 16px; margin: 0 0 6px; }
+  .empty li { margin: 10px 0; }
+  .empty li pre { margin-top: 4px; }
   .allowed { --status: var(--allowed); } .denied { --status: var(--denied); }
   .held { --status: var(--held); } .invalid { --status: var(--invalid); }
 </style>
@@ -166,6 +171,31 @@ function messageRow(event) {
   return row;
 }
 
+// Shown when there's no log file yet: how to make one. The page keeps
+// checking every 2 seconds, so cards appear as soon as Naka writes the log.
+function emptyState() {
+  const box = el("div", "empty");
+  box.append(
+    el("h2", "", "No calls yet"),
+    el("p", "", "There's no log at " + data.log_path + " yet. Naka creates it the first time an agent starts it. From the Naka folder:"),
+  );
+  const steps = [
+    ["Build Naka:", "cargo build -p naka"],
+    ["Make your config from the example, if you haven't yet (it changed in this PR):", "cp naka.example.toml naka.toml"],
+    ["Remove the old naka-fs entry (it used the old command):", "claude mcp remove naka-fs"],
+    ["Add it back, config file first:", 'claude mcp add naka-fs -- "$PWD/target/debug/naka" "$PWD/naka.toml" npx -y @modelcontextprotocol/server-filesystem ~/Documents'],
+    ["Start Claude in this folder and ask it to list or read a file in ~/Documents/Workspace:", "claude"],
+  ];
+  const list = el("ol");
+  for (const [text, command] of steps) {
+    const item = el("li", "", text);
+    item.append(el("pre", "", command));
+    list.append(item);
+  }
+  box.append(list, el("p", "note", "This page checks again every 2 seconds, so the calls show up here on their own."));
+  return box;
+}
+
 let data = null;
 // Remember which cards are open, so a refresh doesn't close them.
 const open = new Set();
@@ -189,6 +219,11 @@ function render() {
   note.textContent = data.skipped_lines
     ? data.skipped_lines + " old line(s) in the log aren't in the new format and were skipped."
     : "";
+  if (data.log_found === false) {
+    timeline.replaceChildren(emptyState());
+    counts.replaceChildren();
+    return;
+  }
   if (!session) {
     timeline.replaceChildren(el("p", "note", "No runs in the log yet. Start Naka, make a few tool calls, and they'll show up here."));
     counts.replaceChildren();

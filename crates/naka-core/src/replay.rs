@@ -239,6 +239,20 @@ async fn page() -> Html<&'static str> {
     Html(PAGE)
 }
 
+/// What `/api/replay` sends: the replay, plus whether the log exists yet.
+///
+/// `#[serde(flatten)]` puts the replay's own fields (`sessions`,
+/// `skipped_lines`) at the top level of the JSON, next to `log_path`, instead
+/// of nesting them under a `replay` key. Like spreading an object in JS:
+/// `{ logPath, logFound, ...replay }`.
+#[derive(Debug, Serialize)]
+struct ApiResponse {
+    log_path: String,
+    log_found: bool,
+    #[serde(flatten)]
+    replay: Replay,
+}
+
 /// `GET /api/replay`: the log, paired up and turned into JSON. Read fresh on
 /// every request, so reloading the page shows new calls.
 ///
@@ -248,9 +262,25 @@ async fn page() -> Html<&'static str> {
 /// argument's type to decide what to pass in, much like Spring's
 /// `@PathVariable` or `@RequestBody`.
 async fn replay_data(State(log_path): State<PathBuf>) -> Response {
+    let shown_path = log_path.display().to_string();
     match tokio::fs::read_to_string(&log_path).await {
         // `Json(...)` turns any `Serialize` value into a JSON response.
-        Ok(text) => Json(build_replay(&text)).into_response(),
+        Ok(text) => Json(ApiResponse {
+            log_path: shown_path,
+            log_found: true,
+            replay: build_replay(&text),
+        })
+        .into_response(),
+        // No log yet isn't an error: Naka writes the file the first time an
+        // agent starts it. Send an empty replay, and the page explains how
+        // to make one. `if` after a pattern (a "match guard") adds a check:
+        // this arm only matches when the error is "not found".
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Json(ApiResponse {
+            log_path: shown_path,
+            log_found: false,
+            replay: build_replay(""),
+        })
+        .into_response(),
         // A tuple of (status code, body) is also a valid response.
         Err(e) => (
             StatusCode::NOT_FOUND,
