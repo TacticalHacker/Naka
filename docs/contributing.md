@@ -1,6 +1,6 @@
 # Contributing
 
-> Status: Draft · Last updated: 2026-12-18
+> Status: Draft · Last updated: 2026-12-19
 
 How we work on Naka. For now the contributors are Roshan and Nikhil; this page will grow when others join.
 
@@ -27,9 +27,10 @@ How we work on Naka. For now the contributors are Roshan and Nikhil; this page w
 
 ## Code
 
-The points below are **proposed** and will be confirmed when the first code lands.
+The points below are **proposed** and will be confirmed as the code grows.
 
 - Rust stable, formatted with `rustfmt`, with `clippy` warnings fixed.
+- Never print to stdout. With stdio, stdout is the MCP channel back to the agent, so stray output breaks it. Use the log, or `eprintln!` for messages to people.
 - Every public item has a doc comment saying what it does and why.
 - Comments explain *why*, not *what*.
 - Tests sit next to the code they test; integration tests in `tests/`.
@@ -37,7 +38,32 @@ The points below are **proposed** and will be confirmed when the first code land
 
 ## Development setup
 
-There is no code yet, so there is nothing to build. This section will list the exact steps (toolchain, build, test, run locally) with the first code pull request, and will only list commands that actually work.
+You need the stable Rust toolchain ([rustup](https://rustup.rs/)). For the try-it step you also need Node.js, because the example MCP server runs with `npx`.
+
+| To | Run | You should see |
+| --- | --- | --- |
+| Build | `cargo build` | `Finished` and a program at `target/debug/naka` |
+| Test | `cargo test` | `test result: ok` for each crate |
+| Lint | `cargo clippy --all-targets -- -D warnings` | No warnings |
+| Format | `cargo fmt` (or `cargo fmt --check` to only look) | No output when nothing needs changing |
+
+Run all of these before you open a pull request.
+
+### Try the proxy with Claude Code
+
+1. Copy the example config: `cp naka.example.toml naka.toml`. Change the allow-list if you like; every key is in the [config reference](reference/config.md).
+2. Build: `cargo build`.
+3. Add Naka to Claude Code as an MCP server, from the repo folder. Naka takes the config file first, then the command for the real server:
+
+   ```bash
+   claude mcp add naka-fs -- "$PWD/target/debug/naka" "$PWD/naka.toml" \
+     npx -y @modelcontextprotocol/server-filesystem ~/Documents
+   ```
+
+4. In another terminal, watch every message pass: `tail -F /tmp/naka.log`. Lines starting `BLOCKED` are calls Naka answered itself.
+5. Start `claude` in the repo folder and ask it to list, then read, files in Documents. With the example config, listing works and reading is refused.
+
+The log holds full messages, file names and contents included, so don't share it or commit it.
 
 ## Using AI coding agents
 

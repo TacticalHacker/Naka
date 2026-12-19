@@ -1,0 +1,22 @@
+use naka_core::policy::{check, AgentRule, Decision, PolicyError};
+
+fn main() -> Result<(), PolicyError> {
+    let rules = vec![AgentRule {
+        agent: "claude".to_string(),
+        allowed_tools: vec!["github__search".to_string()],
+        needs_approval: vec!["jira__delete".to_string()],
+    }];
+
+    for tool in ["github__search", "jira__delete"] {
+        let decision = check(&rules, "claude", tool)?;
+             match decision {
+                 Decision::Allow => println!("{tool}: allowed"),
+            Decision::Deny { reason } => println!("{tool}: denied ({reason})"),
+            Decision::NeedsApproval { reason } => println!("{tool}: needs approval ({reason})"),
+        }
+    }
+
+        check(&rules, "cursor", "github__search")?;
+    println!("you won't see this line");
+    Ok(())
+}

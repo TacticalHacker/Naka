@@ -1,6 +1,6 @@
 # Roadmap
 
-> Status: Draft · Last updated: 2026-12-18
+> Status: Draft · Last updated: 2026-12-19
 
 The first version is planned over about eight weeks, in four milestones. Each milestone should end with something that runs and can be shown.
 
@@ -11,7 +11,7 @@ The milestones and their goals come from the original plan. The task lists and "
 | Milestone | Weeks | State |
 | --- | --- | --- |
 | 0. Docs and design | Now | In progress |
-| 1. Proxy and logging | 1-2 | Not started |
+| 1. Proxy and logging | 1-2 | In progress |
 | 2. Allow-lists and secrets | 3-4 | Not started |
 | 3. WASM rule plugins | 5-6 | Not started |
 | 4. Replay page and launch | 7-8 | Not started |
@@ -35,8 +35,8 @@ Update this table whenever a milestone starts or finishes.
 
 Proposed tasks:
 
-- [ ] Cargo workspace, CI (build, test, lint, format)
-- [ ] Accept connections from an MCP client
+- [ ] Cargo workspace, CI (build, test, lint, format). The workspace exists; CI comes next.
+- [ ] Accept connections from an MCP client. Works over stdio, in front of one server; Streamable HTTP later.
 - [ ] Connect to several upstream MCP servers from a config file
 - [ ] Merge their tool lists into one, with names that can't clash
 - [ ] Forward each tool call to the right server and return the result

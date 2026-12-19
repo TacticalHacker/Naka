@@ -12,3 +12,5 @@
 # Editors and OS
 .idea/
 .DS_Store
+# Your local Naka config (copied from naka.example.toml)
+/naka.toml
