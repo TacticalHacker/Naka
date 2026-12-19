@@ -21,7 +21,7 @@ use tokio::process::Command;
 use tokio::sync::mpsc;
 
 use crate::gate::{Verdict, judge};
-use crate::message_log::{Direction, LogWriter, now_ms};
+use crate::message_log::{Details, Direction, LogWriter, now_ms};
 use crate::policy::AgentRule;
 
 /// Starts `server_command` (program first, then its arguments) and passes
@@ -38,6 +38,7 @@ pub async fn run(
     server_command: &[String],
     rules: &[AgentRule],
     agent: &str,
+    config_path: &Path,
     log_path: &Path,
 ) -> std::io::Result<()> {
     // `split_first` gives back `Some((first, rest))`, or None for an empty
@@ -90,13 +91,18 @@ pub async fn run(
     // it started.
     let session = now_ms();
     let mut server_log = LogWriter::open(log_path, session).await?;
+    // First line of the run: who Naka checks calls as, with which config,
+    // in front of which server. The replay page shows this as the header.
+    server_log
+        .write_start(agent, config_path, server_command)
+        .await?;
     let server_task = tokio::spawn(async move {
         let mut lines = BufReader::new(from_server).lines();
         while let Ok(Some(line)) = lines.next_line().await {
             // A failed log write shouldn't cut the agent off, so `let _ =`
             // says "I know this returns a Result and I'm choosing to ignore it".
             let _ = server_log
-                .write(Direction::ServerToAgent, &line, None)
+                .write(Direction::ServerToAgent, &line, Details::default())
                 .await;
             if server_to_client.send(line).is_err() {
                 break;
@@ -114,9 +120,15 @@ pub async fn run(
             continue;
         }
         match judge(&line, rules, agent) {
-            Verdict::Forward => {
+            Verdict::Forward { rule } => {
+                // `as_deref` turns Option<String> into Option<&str>: a
+                // borrowed view of the text inside, if there is any.
+                let details = Details {
+                    rule: rule.as_deref(),
+                    ..Details::default()
+                };
                 client_log
-                    .write(Direction::AgentToServer, &line, None)
+                    .write(Direction::AgentToServer, &line, details)
                     .await?;
                 to_server.write_all(format!("{line}\n").as_bytes()).await?;
                 to_server.flush().await?;
@@ -125,13 +137,20 @@ pub async fn run(
                 reply,
                 reason,
                 outcome,
+                rule,
             } => {
                 // Two entries: what the agent sent (and why it stopped), then
                 // what Naka answered in the server's place.
-                let why = Some((outcome, reason.as_str()));
-                client_log.write(Direction::Blocked, &line, why).await?;
+                // `..Details::default()` fills in the fields not named, like
+                // `{ ...defaults, outcome }` in JS; here every field is named.
+                let details = Details {
+                    outcome: Some(outcome),
+                    reason: Some(&reason),
+                    rule: rule.as_deref(),
+                };
+                client_log.write(Direction::Blocked, &line, details).await?;
                 client_log
-                    .write(Direction::NakaToAgent, &reply, None)
+                    .write(Direction::NakaToAgent, &reply, Details::default())
                     .await?;
                 // The stdout task only stops if the agent has gone; then
                 // there's no one to reply to, so ending here is right.

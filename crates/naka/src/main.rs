@@ -82,7 +82,15 @@ async fn main() -> ExitCode {
         }
     };
 
-    match proxy::run(server_command, &config.agents, AGENT, Path::new(LOG_PATH)).await {
+    match proxy::run(
+        server_command,
+        &config.agents,
+        AGENT,
+        Path::new(config_path),
+        Path::new(LOG_PATH),
+    )
+    .await
+    {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("naka: {e}");

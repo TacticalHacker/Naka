@@ -74,7 +74,7 @@ cargo run -p naka -- replay            # reads /tmp/naka.log
 cargo run -p naka -- replay other.log  # or any other log file
 ```
 
-Open http://127.0.0.1:7878. Each tool call is a card, coloured by what Naka did (allowed, denied, held, invalid); click one to see its arguments, the result, and the raw messages. Tick "Show other messages" to see the handshake and tool lists too. The page refreshes every 2 seconds, and the menu at the top switches between runs. Press Ctrl+C to stop it.
+Open http://127.0.0.1:7878. The strip at the top shows who was talking in that run: the agent app, the agent name Naka checked calls as (with the config file), and the MCP server. Each tool call is a card, coloured by what Naka did (allowed, denied, held, invalid), with one sentence saying who decided and why, and the part of the config that decided it. A call Naka allowed but the server refused says so in red. Click a card to see its arguments, the result, and the raw messages. "How to read this page" on the page explains the colours. Tick "Show other messages" to see the handshake and tool lists too. The page refreshes every 2 seconds, and the menu at the top switches between runs. Press Ctrl+C to stop it.
 
 The page only listens on your own machine (127.0.0.1), because the log holds file contents.
 

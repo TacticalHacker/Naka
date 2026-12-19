@@ -89,6 +89,17 @@ pub fn check(rules: &[AgentRule], agent: &str, tool: &str) -> Result<Decision, P
     Err(PolicyError::UnknownAgent(agent.to_string()))
 }
 
+/// A decision plus *which part of naka.toml* made it, so the replay page
+/// can show "allowed by agent "claude" › allowed_tools" instead of a bare
+/// "allowed".
+#[derive(Debug, PartialEq)]
+pub struct Ruling {
+    pub decision: Decision,
+    /// Where the rule lives in the config, in words, such as
+    /// `agent "claude" › path_rules #1`.
+    pub rule: String,
+}
+
 /// Checks one call, its arguments included: first the tool name with
 /// [`check`], then, for an allowed tool, every path rule that covers it.
 /// One failing path rule turns Allow into Deny.
@@ -97,23 +108,60 @@ pub fn check_call(
     agent: &str,
     tool: &str,
     arguments: &Value,
-) -> Result<Decision, PolicyError> {
+) -> Result<Ruling, PolicyError> {
     let decision = check(rules, agent, tool)?;
-    if decision != Decision::Allow {
-        return Ok(decision);
+    let section = format!("agent \"{agent}\"");
+
+    // Name checks first. `match` on a reference (`&decision`) looks inside
+    // without moving the value out, so we can still return it below.
+    match &decision {
+        Decision::Allow => {}
+        Decision::NeedsApproval { .. } => {
+            return Ok(Ruling {
+                decision,
+                rule: format!("{section} › needs_approval"),
+            });
+        }
+        Decision::Deny { .. } => {
+            return Ok(Ruling {
+                decision,
+                rule: format!("{section} › allowed_tools (not listed there)"),
+            });
+        }
     }
+
     // `check` succeeded, so the agent has a rule. `find` hands back an
     // Option anyway, and `if let` handles it without an `unwrap` that could
     // crash.
+    let mut checked = Vec::new();
     if let Some(rule) = rules.iter().find(|r| r.agent == agent) {
-        // `filter` keeps only the path rules that cover this tool.
-        for path_rule in rule.path_rules.iter().filter(|p| p.applies_to(tool)) {
-            if let Err(reason) = path_rule.check(arguments) {
-                return Ok(Decision::Deny { reason });
+        // `enumerate` pairs each item with its position, like
+        // `array.forEach((item, i) => ...)`. Positions start at 0, so we add
+        // 1 to match how people count the blocks in the file.
+        for (i, path_rule) in rule.path_rules.iter().enumerate() {
+            if !path_rule.applies_to(tool) {
+                continue;
             }
+            let name = format!("path_rules #{}", i + 1);
+            if let Err(reason) = path_rule.check(arguments) {
+                return Ok(Ruling {
+                    decision: Decision::Deny { reason },
+                    rule: format!("{section} › {name}"),
+                });
+            }
+            checked.push(name);
         }
     }
-    Ok(Decision::Allow)
+
+    // Allowed: say which lists let it through.
+    let mut rule = format!("{section} › allowed_tools");
+    if !checked.is_empty() {
+        rule.push_str(&format!(", passed {}", checked.join(", ")));
+    }
+    Ok(Ruling {
+        decision: Decision::Allow,
+        rule,
+    })
 }
 
 // ---------------------------------------------------------------------------
@@ -187,23 +235,26 @@ mod tests {
     fn check_call_applies_path_rules_to_allowed_tools() {
         let inside = serde_json::json!({ "path": "/work/notes" });
         let outside = serde_json::json!({ "path": "/etc" });
+        let allowed = check_call(&rules(), "claude", "list_directory", &inside).unwrap();
+        assert_eq!(allowed.decision, Decision::Allow);
         assert_eq!(
-            check_call(&rules(), "claude", "list_directory", &inside),
-            Ok(Decision::Allow)
+            allowed.rule,
+            r#"agent "claude" › allowed_tools, passed path_rules #1"#
         );
-        assert!(matches!(
-            check_call(&rules(), "claude", "list_directory", &outside),
-            Ok(Decision::Deny { .. })
-        ));
+
+        let denied = check_call(&rules(), "claude", "list_directory", &outside).unwrap();
+        assert!(matches!(denied.decision, Decision::Deny { .. }));
+        assert_eq!(denied.rule, r#"agent "claude" › path_rules #1"#);
     }
 
     #[test]
     fn check_call_keeps_name_decisions() {
         // A tool that isn't allowed stays denied, whatever its arguments.
         let args = serde_json::json!({ "path": "/work/notes" });
-        assert!(matches!(
-            check_call(&rules(), "claude", "read_text_file", &args),
-            Ok(Decision::Deny { .. })
-        ));
+        let ruling = check_call(&rules(), "claude", "read_text_file", &args).unwrap();
+        assert!(matches!(ruling.decision, Decision::Deny { .. }));
+        assert!(ruling.rule.contains("not listed"), "{}", ruling.rule);
+        let held = check_call(&rules(), "claude", "write_file", &args).unwrap();
+        assert_eq!(held.rule, r#"agent "claude" › needs_approval"#);
     }
 }

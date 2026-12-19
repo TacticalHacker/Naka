@@ -8,7 +8,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::policy::{AgentRule, Decision, check_call};
+use crate::policy::{AgentRule, Decision, Ruling, check_call};
 
 /// What to do with one message from the agent.
 ///
@@ -18,15 +18,19 @@ use crate::policy::{AgentRule, Decision, check_call};
 /// Rust's `match` then forces whoever uses a Verdict to handle both cases.
 #[derive(Debug, PartialEq)]
 pub enum Verdict {
-    /// Send the line on to the upstream server, unchanged.
-    Forward,
+    /// Send the line on to the upstream server, unchanged. For a tool call,
+    /// `rule` says which part of naka.toml allowed it; for anything else
+    /// (the handshake, tool lists) it's None, because no rule was checked.
+    Forward { rule: Option<String> },
     /// Don't send it. Write `reply` back to the agent instead.
-    /// `reason` is a short note for Naka's own log, and `outcome` says what
-    /// kind of refusal it was, so the replay page can colour it.
+    /// `reason` says why in plain words, `outcome` says what kind of refusal
+    /// it was, and `rule` which part of naka.toml made the call, if any.
+    /// All three go in the log so the replay page can explain the card.
     Reply {
         reply: String,
         reason: String,
         outcome: Outcome,
+        rule: Option<String>,
     },
 }
 
@@ -89,7 +93,7 @@ pub fn judge(line: &str, rules: &[AgentRule], agent: &str) -> Verdict {
     //    through. `msg["method"]` gives `Value::Null` when the key is missing,
     //    instead of crashing, so this comparison is safe either way.
     if msg["method"] != "tools/call" {
-        return Verdict::Forward;
+        return Verdict::Forward { rule: None };
     }
 
     // 4. A tool call must name its tool. `as_str()` returns an Option: Some
@@ -109,28 +113,36 @@ pub fn judge(line: &str, rules: &[AgentRule], agent: &str) -> Verdict {
     //    them. Allowed calls go through; everything else gets an answer from
     //    Naka, so the server never sees the call.
     let arguments = &msg["params"]["arguments"];
-    let (outcome, reason) = match check_call(rules, agent, tool, arguments) {
-        Ok(Decision::Allow) => return Verdict::Forward,
-        Ok(Decision::Deny { reason }) => {
-            (Outcome::Denied, format!("Naka denied this call: {reason}"))
-        }
-        Ok(Decision::NeedsApproval { reason }) => (
-            Outcome::Held,
-            format!("Naka is holding this call: {reason}"),
-        ),
+    //    A `Ruling` is a struct, so the pattern below takes it apart in
+    //    place: `Ok(Ruling { decision, rule })` gives us both fields as
+    //    variables, like `const { decision, rule } = ruling` in JS.
+    let (outcome, reason, rule) = match check_call(rules, agent, tool, arguments) {
+        Ok(Ruling { decision, rule }) => match decision {
+            Decision::Allow => return Verdict::Forward { rule: Some(rule) },
+            Decision::Deny { reason } => (Outcome::Denied, reason, rule),
+            Decision::NeedsApproval { reason } => (Outcome::Held, reason, rule),
+        },
         // Uses the Display we wrote for PolicyError in policy.rs. An agent
         // with no rules is a "no", so it counts as denied.
         Err(e) => (
             Outcome::Denied,
-            format!("Naka could not check this call: {e}"),
+            e.to_string(),
+            format!("no [[agents]] block for \"{agent}\""),
         ),
     };
-    tool_error(id, reason, outcome)
+    tool_error(id, reason, outcome, rule)
 }
 
 /// A normal MCP tool result marked as an error. The agent reads `text` like
 /// any tool output, so the model sees why the call was refused.
-fn tool_error(id: &Value, text: String, outcome: Outcome) -> Verdict {
+fn tool_error(id: &Value, reason: String, outcome: Outcome, rule: String) -> Verdict {
+    // What the agent (and the model behind it) reads. The log keeps the bare
+    // `reason`; this adds who decided, so the model can't mistake it for
+    // the server's own error.
+    let text = match outcome {
+        Outcome::Held => format!("Naka is holding this call: {reason}"),
+        _ => format!("Naka denied this call: {reason}"),
+    };
     let reply = json!({
         "jsonrpc": "2.0",
         "id": id,
@@ -141,8 +153,9 @@ fn tool_error(id: &Value, text: String, outcome: Outcome) -> Verdict {
     });
     Verdict::Reply {
         reply: reply.to_string(),
-        reason: text,
+        reason,
         outcome,
+        rule: Some(rule),
     }
 }
 
@@ -157,6 +170,8 @@ fn rpc_error(id: &Value, code: i64, message: &str) -> Verdict {
         reply: reply.to_string(),
         reason: message.to_string(),
         outcome: Outcome::Invalid,
+        // No rule ran: the message was refused before any rule could look.
+        rule: None,
     }
 }
 
@@ -178,20 +193,26 @@ mod tests {
     fn reply_json(line: &str) -> Value {
         match judge(line, &rules(), "claude") {
             Verdict::Reply { reply, .. } => serde_json::from_str(&reply).unwrap(),
-            Verdict::Forward => panic!("expected a reply, got Forward for {line}"),
+            Verdict::Forward { .. } => panic!("expected a reply, got Forward for {line}"),
         }
     }
 
     #[test]
     fn forwards_messages_that_are_not_tool_calls() {
         let line = r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#;
-        assert_eq!(judge(line, &rules(), "claude"), Verdict::Forward);
+        assert_eq!(
+            judge(line, &rules(), "claude"),
+            Verdict::Forward { rule: None }
+        );
     }
 
     #[test]
     fn forwards_an_allowed_tool_call() {
         let line = r#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"list_directory","arguments":{"path":"/tmp"}}}"#;
-        assert_eq!(judge(line, &rules(), "claude"), Verdict::Forward);
+        let Verdict::Forward { rule: Some(rule) } = judge(line, &rules(), "claude") else {
+            panic!("an allowed call should be forwarded with its rule");
+        };
+        assert!(rule.contains("allowed_tools"), "{rule}");
     }
 
     #[test]

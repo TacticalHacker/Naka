@@ -69,6 +69,24 @@
   .msg { color: var(--muted); font-size: 13px; padding: 4px 0 8px;
          font-family: ui-monospace, Menlo, monospace; cursor: pointer; }
   .msg pre { margin-top: 6px; color: var(--text); }
+  .run { display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px; margin: 0 0 12px; }
+  .run .box { background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+              padding: 8px 12px; flex: 1 1 200px; min-width: 0; }
+  .run .arrow { align-self: center; color: var(--muted); }
+  .run .label { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+  .run .name { font-weight: 600; overflow-wrap: anywhere; }
+  .run .small { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+  .legend { font-size: 14px; color: var(--muted); margin: 0 0 18px; }
+  .legend summary { cursor: pointer; }
+  .legend li { margin: 6px 0; }
+  .legend .badge { margin-right: 6px; }
+  code { font: 12.5px ui-monospace, Menlo, monospace; background: var(--code); border-radius: 4px; padding: 0 4px; }
+  .card > summary { flex-direction: column; align-items: stretch; gap: 4px; }
+  .head { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+  .story { font-size: 14px; }
+  .story b { font-weight: 600; }
+  .rule { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+  .server-error { color: var(--denied); font-weight: 600; }
   .empty { background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
            padding: 16px 20px; }
   .empty h2 { font-size: 16px; margin: 0 0 6px; }
@@ -90,6 +108,20 @@
 </header>
 <main>
   <p class="note" id="note"></p>
+  <!-- Who was talking to whom in this run. Filled in by renderRun(). -->
+  <div id="run"></div>
+  <details class="legend">
+    <summary>How to read this page</summary>
+    <p>Every tool call your agent made goes through Naka first. Naka checks it against your <code>naka.toml</code>, then either passes it to the MCP server or answers it itself. Each card is one call:</p>
+    <ul>
+      <li><span class="badge allowed">allowed</span> Naka found the tool in your rules and passed the call on. The server did the work and answered.</li>
+      <li><span class="badge denied">denied</span> Naka stopped it. The server never saw the call. The card says which rule stopped it and why.</li>
+      <li><span class="badge held">held</span> The tool needs a person's OK (<code>needs_approval</code>). Approvals don't exist yet, so Naka refuses it for now.</li>
+      <li><span class="badge invalid">invalid</span> The message wasn't a valid tool call, so Naka refused it before checking any rule.</li>
+      <li><span class="server-error">Server said no</span> Naka allowed the call, but the server itself refused or failed. That decision was the server's, not Naka's.</li>
+    </ul>
+    <p>"Rule" names the part of <code>naka.toml</code> that decided, for example <code>agent "claude" › allowed_tools</code> is the <code>allowed_tools</code> list in the <code>[[agents]]</code> block whose <code>agent</code> is <code>"claude"</code>.</p>
+  </details>
   <div id="timeline"></div>
 </main>
 <script>
@@ -128,30 +160,98 @@ function resultText(response) {
   return content.filter((c) => c.type === "text").map((c) => c.text).join("\n");
 }
 
-function callCard(call, startMs) {
+// Names for the parties in this run, with fallbacks for logs written
+// before Naka recorded them.
+function parties(session) {
+  return {
+    agent: session.agent ? '"' + session.agent + '"' : "the agent",
+    server: session.server ? session.server.split(" ")[0] : "the MCP server",
+  };
+}
+
+// The sentence at the top of each card: who asked, who decided, and why.
+// Built from small pieces so each name can be bold, always as text.
+function story(call, session) {
+  const who = parties(session);
+  const line = el("div", "story");
+  const add = (text, bold) => line.append(bold ? el("b", "", text) : document.createTextNode(text));
+
+  add("Agent ");
+  add(who.agent, true);
+  add(" asked to run ");
+  add(call.tool, true);
+  add(". ");
+  if (call.status === "allowed") {
+    add("Naka allowed it and passed it to ");
+    add(who.server, true);
+    if (call.server_error) {
+      add(", but the server said no: ");
+      line.append(el("span", "server-error", firstLine(call.server_error)));
+    } else if (call.response_at_ms !== null) {
+      add(", which answered in " + (call.response_at_ms - call.at_ms) + " ms.");
+    } else {
+      add(". No answer came back before the run ended.");
+    }
+  } else {
+    const verb = { denied: "Naka stopped it", held: "Naka held it for a person's OK", invalid: "Naka refused it as an invalid call" }[call.status];
+    add(verb + ": ");
+    add(call.reason || "no reason recorded", true);
+    add(". The server never saw this call.");
+  }
+  return line;
+}
+
+function firstLine(text) {
+  const first = String(text).split("\n")[0];
+  return first.length > 200 ? first.slice(0, 200) + "…" : first;
+}
+
+function callCard(call, session) {
   const card = el("details", "card " + call.status);
   const summary = el("summary");
-  summary.append(el("span", "tool", call.tool), el("span", "badge", call.status));
+
+  const head = el("div", "head");
+  head.append(el("span", "badge", call.status), el("span", "tool", call.tool));
   const preview = hint(call.arguments);
-  if (preview) summary.append(el("span", "hint", preview));
-  if (call.response_at_ms !== null) {
-    summary.append(el("span", "took", (call.response_at_ms - call.at_ms) + " ms"));
-  } else {
-    summary.append(el("span", "took", "no answer"));
-  }
+  if (preview) head.append(el("span", "hint", preview));
+  head.append(el("span", "took", call.response_at_ms !== null ? (call.response_at_ms - call.at_ms) + " ms" : "no answer"));
+  summary.append(head, story(call, session));
+  // Name the actual config file, such as "naka.toml", not its whole path.
+  const file = session.config ? session.config.split("/").pop() : "naka.toml";
+  summary.append(el("div", "rule", "Rule: " + (call.rule ? file + " › " + call.rule : "none checked (older log, or the call was invalid)")));
   card.append(summary);
 
   const body = el("div", "body");
-  if (call.reason) body.append(el("p", "reason", call.reason));
   body.append(el("h3", "", "Arguments"), el("pre", "", pretty(call.arguments ?? {})));
   const text = resultText(call.response);
   if (text !== null) {
-    body.append(el("h3", "", call.status === "allowed" ? "Result" : "Naka's answer"), el("pre", "", text));
+    const title = call.status !== "allowed" ? "Naka's answer to the agent" : call.server_error ? "Server's error" : "Server's result";
+    body.append(el("h3", "", title), el("pre", "", text));
   }
   body.append(el("h3", "", "Raw request"), el("pre", "", pretty(call.request)));
   if (call.response) body.append(el("h3", "", "Raw response"), el("pre", "", pretty(call.response)));
   card.append(body);
   return card;
+}
+
+// The strip under the header: agent app → Naka → MCP server, for this run.
+function renderRun(session) {
+  const box = (label, name, small) => {
+    const b = el("div", "box");
+    b.append(el("div", "label", label), el("div", "name", name));
+    if (small) b.append(el("div", "small", small));
+    return b;
+  };
+  const run = el("div", "run");
+  run.append(
+    box("Agent app", session.client || "unknown", "The program that made the calls (from the MCP handshake)"),
+    el("div", "arrow", "→"),
+    box("Naka", session.agent ? 'checking calls as agent "' + session.agent + '"' : "agent unknown (older log)",
+        session.config ? "Rules from " + session.config : null),
+    el("div", "arrow", "→"),
+    box("MCP server", session.server || "unknown", session.server_command ? "Started with: " + session.server_command : null),
+  );
+  return run;
 }
 
 const arrows = {
@@ -219,6 +319,7 @@ function render() {
   note.textContent = data.skipped_lines
     ? data.skipped_lines + " old line(s) in the log aren't in the new format and were skipped."
     : "";
+  document.getElementById("run").replaceChildren(session ? renderRun(session) : "");
   if (data.log_found === false) {
     timeline.replaceChildren(emptyState());
     counts.replaceChildren();
@@ -247,7 +348,7 @@ function render() {
     const key = session.id + ":" + index;
     const row = el("div", "event");
     row.append(el("div", "time", sinceStart(event.at_ms, startMs)));
-    const item = event.kind === "call" ? callCard(event, startMs) : messageRow(event);
+    const item = event.kind === "call" ? callCard(event, session) : messageRow(event);
     item.open = open.has(key);
     item.addEventListener("toggle", () => (item.open ? open.add(key) : open.delete(key)));
     row.append(item);
