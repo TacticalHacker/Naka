@@ -5,14 +5,15 @@
 //! Usage:
 //!
 //! ```text
-//! naka <config file> <server command> [server args...]
+//! naka <config file> <server command> [server args...]   run the proxy
+//! naka replay [log file]                                  show the replay page
 //! ```
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use naka_core::config::Config;
-use naka_core::proxy;
+use naka_core::{proxy, replay};
 
 /// Where every message is logged. A fixed path is fine for now; it moves
 /// into the config with the audit log work later in milestone 1.
@@ -23,7 +24,12 @@ const LOG_PATH: &str = "/tmp/naka.log";
 /// with that name.
 const AGENT: &str = "claude";
 
-const USAGE: &str = "usage: naka <config file> <server command> [server args...]";
+/// Where `naka replay` serves its page: http://127.0.0.1:7878
+const REPLAY_PORT: u16 = 7878;
+
+const USAGE: &str = "usage:
+  naka <config file> <server command> [server args...]   run the proxy
+  naka replay [log file]                                  show the replay page";
 
 // `#[tokio::main]` sets up Tokio's async runtime and runs `main` inside it.
 // Node has its event loop built in; Rust leaves the choice of runtime to
@@ -31,6 +37,29 @@ const USAGE: &str = "usage: naka <config file> <server command> [server args...]
 #[tokio::main]
 async fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
+
+    // `naka replay [log file]`: serve the replay page instead of the proxy.
+    // `as_slice()` lets us match on the list's shape, like destructuring an
+    // array in JS: `[first, ...rest]`.
+    if let [command, rest @ ..] = args.as_slice()
+        && command == "replay"
+    {
+        let log = match rest {
+            [] => PathBuf::from(LOG_PATH),
+            [path] => PathBuf::from(path),
+            _ => {
+                eprintln!("{USAGE}");
+                return ExitCode::from(2);
+            }
+        };
+        return match replay::serve(log, REPLAY_PORT).await {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("naka replay: {e}");
+                ExitCode::FAILURE
+            }
+        };
+    }
 
     // Everything after the config path is the command that starts the server.
     let Some((config_path, server_command)) = args.split_first() else {

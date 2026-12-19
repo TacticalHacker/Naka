@@ -40,7 +40,7 @@ Proposed tasks:
 - [ ] Connect to several upstream MCP servers from a config file
 - [ ] Merge their tool lists into one, with names that can't clash
 - [ ] Forward each tool call to the right server and return the result
-- [ ] Write one log entry per call: time, agent, server, tool, inputs, result, duration
+- [ ] Write one log entry per call: time, agent, server, tool, inputs, result, duration. Every message is logged as a JSON line with its time; `naka replay` pairs calls with results and shows the duration. Agent and server IDs come with identities and several servers.
 
 **Done when:** Claude can use tools from two different MCP servers through one Naka address, and every call shows up in the log.
 
@@ -77,7 +77,7 @@ Proposed tasks:
 
 Proposed tasks:
 
-- [ ] Web page that lists sessions and replays each call in order
+- [ ] Web page that lists sessions and replays each call in order. An early local version exists: `naka replay` (see [contributing.md](contributing.md#see-the-replay-page)).
 - [ ] Five-minute quick-start guide, tested by someone who hasn't seen the project
 - [ ] Release binaries for macOS, Linux and Windows
 - [ ] Launch post

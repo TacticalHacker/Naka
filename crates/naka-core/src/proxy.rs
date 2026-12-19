@@ -16,19 +16,20 @@ use std::path::Path;
 use std::process::Stdio;
 use std::time::Duration;
 
-use tokio::fs::{File, OpenOptions};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::Command;
 use tokio::sync::mpsc;
 
 use crate::gate::{Verdict, judge};
+use crate::message_log::{Direction, LogWriter, now_ms};
 use crate::policy::AgentRule;
 
 /// Starts `server_command` (program first, then its arguments) and passes
 /// messages between it and this process's stdin/stdout until the agent
 /// hangs up.
 ///
-/// Every message is also written to the file at `log_path`.
+/// Every message is also written to the file at `log_path`, one JSON line
+/// each (see `message_log.rs`), so `naka replay` can show it later.
 ///
 /// **Never print to stdout anywhere in Naka.** Stdout is the MCP channel back
 /// to the agent, so a stray `println!` would arrive as a broken message. Use
@@ -85,13 +86,18 @@ pub async fn run(
     // Server -> agent. Server lines aren't checked yet; hiding denied tools
     // from `tools/list` is a later step.
     let server_to_client = to_client.clone();
-    let mut server_log = open_log(log_path).await?;
+    // Every line this run writes carries the same session number: the time
+    // it started.
+    let session = now_ms();
+    let mut server_log = LogWriter::open(log_path, session).await?;
     let server_task = tokio::spawn(async move {
         let mut lines = BufReader::new(from_server).lines();
         while let Ok(Some(line)) = lines.next_line().await {
             // A failed log write shouldn't cut the agent off, so `let _ =`
             // says "I know this returns a Result and I'm choosing to ignore it".
-            let _ = log(&mut server_log, &format!("server -> client: {line}")).await;
+            let _ = server_log
+                .write(Direction::ServerToAgent, &line, None)
+                .await;
             if server_to_client.send(line).is_err() {
                 break;
             }
@@ -99,7 +105,7 @@ pub async fn run(
     });
 
     // Agent -> server, judging every line on the way.
-    let mut client_log = open_log(log_path).await?;
+    let mut client_log = LogWriter::open(log_path, session).await?;
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
     while let Some(line) = lines.next_line().await? {
         // Real clients don't send empty lines, but stray newlines happen.
@@ -109,13 +115,24 @@ pub async fn run(
         }
         match judge(&line, rules, agent) {
             Verdict::Forward => {
-                log(&mut client_log, &format!("client -> server: {line}")).await?;
+                client_log
+                    .write(Direction::AgentToServer, &line, None)
+                    .await?;
                 to_server.write_all(format!("{line}\n").as_bytes()).await?;
                 to_server.flush().await?;
             }
-            Verdict::Reply { reply, reason } => {
-                let entry = format!("BLOCKED ({reason}): {line}\nnaka -> client: {reply}");
-                log(&mut client_log, &entry).await?;
+            Verdict::Reply {
+                reply,
+                reason,
+                outcome,
+            } => {
+                // Two entries: what the agent sent (and why it stopped), then
+                // what Naka answered in the server's place.
+                let why = Some((outcome, reason.as_str()));
+                client_log.write(Direction::Blocked, &line, why).await?;
+                client_log
+                    .write(Direction::NakaToAgent, &reply, None)
+                    .await?;
                 // The stdout task only stops if the agent has gone; then
                 // there's no one to reply to, so ending here is right.
                 if to_client.send(reply).is_err() {
@@ -151,18 +168,4 @@ pub async fn run(
     drop(to_client);
     let _ = stdout_task.await;
     Ok(())
-}
-
-/// Opens the log file for adding lines at the end, creating it if needed.
-async fn open_log(path: &Path) -> std::io::Result<File> {
-    OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(path)
-        .await
-}
-
-/// Writes one entry, plus a newline, to the log.
-async fn log(file: &mut File, entry: &str) -> std::io::Result<()> {
-    file.write_all(format!("{entry}\n").as_bytes()).await
 }

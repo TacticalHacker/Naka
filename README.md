@@ -7,7 +7,7 @@ Naka is a small gateway, written in Rust, that sits between AI agents (Claude, C
 > In India, a *naka* is a roadside checkpoint. Every vehicle stops, shows its papers, and is waved through or turned back. That is the whole idea.
 
 > [!NOTE]
-> **Naka is at the very start.** The first code is an early proxy: it sits in front of one MCP server, refuses tool calls that aren't on an allow-list in `naka.toml`, and logs every message. Most of what's below is still planned, and the feature list describes what we are building, not what exists. To try the proxy, see [Development setup](docs/contributing.md#development-setup).
+> **Naka is at the very start.** The first code is an early proxy: it sits in front of one MCP server, refuses tool calls that aren't on an allow-list in `naka.toml`, logs every message, and shows the log as a local replay page. Most of what's below is still planned, and the feature list describes what we are building, not what exists. To try the proxy, see [Development setup](docs/contributing.md#development-setup).
 
 ---
 

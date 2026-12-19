@@ -1,0 +1,244 @@
+<!doctype html>
+<!--
+  Naka replay page. Served by `naka replay` (see src/replay.rs), which builds
+  this file into the program. Plain HTML, CSS and JavaScript: no framework,
+  no build step.
+
+  Safety note: tool results can contain anything, including HTML a page could
+  be tricked into running. So this page never uses innerHTML for data from
+  the log. Every piece of text goes in with textContent, which shows it as
+  plain text.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Naka replay</title>
+<style>
+  :root {
+    --bg: #f6f5f2; --panel: #ffffff; --text: #1d1d1b; --muted: #6b6a66;
+    --line: #e2e0da; --code: #f0eee9;
+    --allowed: #1f7a4d; --denied: #b3261e; --held: #a15c00; --invalid: #5b5b5b;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #161615; --panel: #1f1f1d; --text: #ecebe7; --muted: #9b9a95;
+      --line: #33332f; --code: #262624;
+      --allowed: #4cc38a; --denied: #ff7a70; --held: #f0a644; --invalid: #a3a3a3;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 15px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+  header { position: sticky; top: 0; z-index: 1; background: var(--bg);
+           border-bottom: 1px solid var(--line); padding: 14px 24px; }
+  .bar { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center;
+         max-width: 980px; margin: 0 auto; }
+  h1 { font-size: 18px; margin: 0; letter-spacing: .02em; }
+  h1 span { color: var(--muted); font-weight: 400; }
+  select, button { font: inherit; color: var(--text); background: var(--panel);
+                   border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; }
+  label { color: var(--muted); font-size: 14px; display: flex; gap: 6px; align-items: center; }
+  .counts { display: flex; gap: 14px; font-size: 14px; margin-left: auto; }
+  .counts b { font-variant-numeric: tabular-nums; }
+  main { max-width: 980px; margin: 0 auto; padding: 20px 24px 60px; }
+  .note { color: var(--muted); font-size: 14px; margin: 0 0 14px; }
+  .error { color: var(--denied); }
+  .event { display: grid; grid-template-columns: 88px 1fr; gap: 12px; }
+  .time { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums;
+          padding-top: 10px; text-align: right; }
+  .card { background: var(--panel); border: 1px solid var(--line);
+          border-left: 4px solid var(--status); border-radius: 8px;
+          margin-bottom: 10px; overflow: hidden; }
+  .card > summary { list-style: none; cursor: pointer; padding: 10px 14px;
+                    display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+  .card > summary::-webkit-details-marker { display: none; }
+  .tool { font-family: ui-monospace, Menlo, monospace; font-weight: 600; }
+  .badge { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em;
+           color: var(--status); border: 1px solid var(--status); border-radius: 4px; padding: 0 6px; }
+  .hint { color: var(--muted); font-family: ui-monospace, Menlo, monospace; font-size: 13px;
+          overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+  .took { color: var(--muted); font-size: 13px; margin-left: auto; }
+  .body { padding: 0 14px 12px; border-top: 1px solid var(--line); }
+  .body h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em;
+             color: var(--muted); margin: 12px 0 4px; }
+  .reason { color: var(--status); margin: 10px 0 0; }
+  pre { background: var(--code); border-radius: 6px; padding: 8px 10px; margin: 0;
+        font: 12.5px/1.45 ui-monospace, Menlo, monospace; white-space: pre-wrap;
+        word-break: break-word; max-height: 360px; overflow: auto; }
+  .msg { color: var(--muted); font-size: 13px; padding: 4px 0 8px;
+         font-family: ui-monospace, Menlo, monospace; cursor: pointer; }
+  .msg pre { margin-top: 6px; color: var(--text); }
+  .allowed { --status: var(--allowed); } .denied { --status: var(--denied); }
+  .held { --status: var(--held); } .invalid { --status: var(--invalid); }
+</style>
+</head>
+<body>
+<header>
+  <div class="bar">
+    <h1>Naka <span>replay</span></h1>
+    <select id="session" aria-label="Run"></select>
+    <label><input type="checkbox" id="showMessages"> Show other messages</label>
+    <label><input type="checkbox" id="live" checked> Refresh every 2s</label>
+    <div class="counts" id="counts"></div>
+  </div>
+</header>
+<main>
+  <p class="note" id="note"></p>
+  <div id="timeline"></div>
+</main>
+<script>
+// Small helper: make an element with a class and plain text.
+// textContent (never innerHTML) means log data is always shown as text.
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+const pretty = (value) => JSON.stringify(value, null, 2);
+
+// Seconds since the start of the run, like "+12.345s".
+function sinceStart(ms, startMs) {
+  return "+" + ((ms - startMs) / 1000).toFixed(3) + "s";
+}
+
+// A short preview of the arguments for the card's first line, such as a path.
+function hint(args) {
+  if (!args || typeof args !== "object") return "";
+  for (const key of ["path", "paths", "query", "url", "source"]) {
+    if (key in args) return key + ": " + (typeof args[key] === "string" ? args[key] : JSON.stringify(args[key]));
+  }
+  const text = JSON.stringify(args);
+  return text === "{}" ? "" : text;
+}
+
+// The readable part of a tool result: its text blocks joined together.
+function resultText(response) {
+  if (!response) return null;
+  if (response.error) return "Error " + response.error.code + ": " + response.error.message;
+  const content = response.result && response.result.content;
+  if (!Array.isArray(content)) return null;
+  return content.filter((c) => c.type === "text").map((c) => c.text).join("\n");
+}
+
+function callCard(call, startMs) {
+  const card = el("details", "card " + call.status);
+  const summary = el("summary");
+  summary.append(el("span", "tool", call.tool), el("span", "badge", call.status));
+  const preview = hint(call.arguments);
+  if (preview) summary.append(el("span", "hint", preview));
+  if (call.response_at_ms !== null) {
+    summary.append(el("span", "took", (call.response_at_ms - call.at_ms) + " ms"));
+  } else {
+    summary.append(el("span", "took", "no answer"));
+  }
+  card.append(summary);
+
+  const body = el("div", "body");
+  if (call.reason) body.append(el("p", "reason", call.reason));
+  body.append(el("h3", "", "Arguments"), el("pre", "", pretty(call.arguments ?? {})));
+  const text = resultText(call.response);
+  if (text !== null) {
+    body.append(el("h3", "", call.status === "allowed" ? "Result" : "Naka's answer"), el("pre", "", text));
+  }
+  body.append(el("h3", "", "Raw request"), el("pre", "", pretty(call.request)));
+  if (call.response) body.append(el("h3", "", "Raw response"), el("pre", "", pretty(call.response)));
+  card.append(body);
+  return card;
+}
+
+const arrows = {
+  agent_to_server: "agent → server",
+  server_to_agent: "server → agent",
+  blocked: "agent → Naka (blocked)",
+  naka_to_agent: "Naka → agent",
+};
+
+function messageRow(event) {
+  const m = event.message;
+  const what = (m && (m.method || (m.result ? "result" : m.error ? "error" : ""))) || "message";
+  const id = m && m.id !== undefined ? " #" + JSON.stringify(m.id) : "";
+  const row = el("details", "msg");
+  row.append(el("summary", "", arrows[event.direction] + "  " + what + id + (event.reason ? "  (" + event.reason + ")" : "")));
+  row.append(el("pre", "", pretty(m)));
+  return row;
+}
+
+let data = null;
+// Remember which cards are open, so a refresh doesn't close them.
+const open = new Set();
+
+function render() {
+  const timeline = document.getElementById("timeline");
+  const note = document.getElementById("note");
+  const counts = document.getElementById("counts");
+  const picker = document.getElementById("session");
+
+  const chosen = picker.value;
+  picker.replaceChildren(...data.sessions.map((s, i) => {
+    const option = el("option", "", "Run started " + new Date(s.id).toLocaleString() + (i === 0 ? " (latest)" : ""));
+    option.value = String(s.id);
+    return option;
+  }));
+  if (chosen && data.sessions.some((s) => String(s.id) === chosen)) picker.value = chosen;
+
+  const session = data.sessions.find((s) => String(s.id) === picker.value) || data.sessions[0];
+  note.className = "note";
+  note.textContent = data.skipped_lines
+    ? data.skipped_lines + " old line(s) in the log aren't in the new format and were skipped."
+    : "";
+  if (!session) {
+    timeline.replaceChildren(el("p", "note", "No runs in the log yet. Start Naka, make a few tool calls, and they'll show up here."));
+    counts.replaceChildren();
+    return;
+  }
+
+  const calls = session.events.filter((e) => e.kind === "call");
+  counts.replaceChildren(...["allowed", "denied", "held", "invalid"].map((status) => {
+    const span = el("span", status);
+    const n = calls.filter((c) => c.status === status).length;
+    span.append(el("b", "", String(n)), document.createTextNode(" " + status));
+    span.style.color = "var(--status)";
+    return span;
+  }));
+
+  const showMessages = document.getElementById("showMessages").checked;
+  const startMs = session.events.length ? session.events[0].at_ms : 0;
+  const rows = [];
+  session.events.forEach((event, index) => {
+    if (event.kind === "message" && !showMessages) return;
+    const key = session.id + ":" + index;
+    const row = el("div", "event");
+    row.append(el("div", "time", sinceStart(event.at_ms, startMs)));
+    const item = event.kind === "call" ? callCard(event, startMs) : messageRow(event);
+    item.open = open.has(key);
+    item.addEventListener("toggle", () => (item.open ? open.add(key) : open.delete(key)));
+    row.append(item);
+    rows.push(row);
+  });
+  if (!rows.length) rows.push(el("p", "note", "No tool calls in this run yet."));
+  timeline.replaceChildren(...rows);
+}
+
+async function load() {
+  try {
+    const response = await fetch("/api/replay");
+    if (!response.ok) throw new Error(await response.text());
+    data = await response.json();
+    render();
+  } catch (error) {
+    const note = document.getElementById("note");
+    note.className = "note error";
+    note.textContent = "Couldn't load the log: " + error.message;
+  }
+}
+
+document.getElementById("session").addEventListener("change", render);
+document.getElementById("showMessages").addEventListener("change", render);
+setInterval(() => { if (document.getElementById("live").checked) load(); }, 2000);
+load();
+</script>
+</body>
+</html>

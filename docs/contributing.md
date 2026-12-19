@@ -65,6 +65,19 @@ Run all of these before you open a pull request.
 
 The log holds full messages, file names and contents included, so don't share it or commit it.
 
+### See the replay page
+
+While Naka runs (or after), in another terminal from the repo folder:
+
+```bash
+cargo run -p naka -- replay            # reads /tmp/naka.log
+cargo run -p naka -- replay other.log  # or any other log file
+```
+
+Open http://127.0.0.1:7878. Each tool call is a card, coloured by what Naka did (allowed, denied, held, invalid); click one to see its arguments, the result, and the raw messages. Tick "Show other messages" to see the handshake and tool lists too. The page refreshes every 2 seconds, and the menu at the top switches between runs. Press Ctrl+C to stop it.
+
+The page only listens on your own machine (127.0.0.1), because the log holds file contents.
+
 ## Using AI coding agents
 
 AI agents are welcome. They should start at [AGENTS.md](../AGENTS.md), which points them to these same rules. The human who opens the pull request is responsible for everything in it.

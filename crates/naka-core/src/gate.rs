@@ -5,6 +5,7 @@
 //! and hands a verdict back, which makes it quick and easy to test. All the
 //! reading, writing and process handling lives in `proxy.rs`.
 
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::policy::{AgentRule, Decision, check_call};
@@ -20,8 +21,29 @@ pub enum Verdict {
     /// Send the line on to the upstream server, unchanged.
     Forward,
     /// Don't send it. Write `reply` back to the agent instead.
-    /// `reason` is a short note for Naka's own log.
-    Reply { reply: String, reason: String },
+    /// `reason` is a short note for Naka's own log, and `outcome` says what
+    /// kind of refusal it was, so the replay page can colour it.
+    Reply {
+        reply: String,
+        reason: String,
+        outcome: Outcome,
+    },
+}
+
+/// Why Naka answered a message itself instead of forwarding it.
+///
+/// `Serialize` and `Deserialize` let this enum go into the JSON log and come
+/// back out. `rename_all = "snake_case"` writes `Outcome::Held` as `"held"`,
+/// which reads better in JSON than `"Held"`.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Outcome {
+    /// The policy said no.
+    Denied,
+    /// The tool needs a person's OK, which doesn't exist yet.
+    Held,
+    /// The message wasn't a valid request, so Naka couldn't judge it.
+    Invalid,
 }
 
 // JSON-RPC error codes from the JSON-RPC 2.0 spec, which MCP is built on.
@@ -87,21 +109,28 @@ pub fn judge(line: &str, rules: &[AgentRule], agent: &str) -> Verdict {
     //    them. Allowed calls go through; everything else gets an answer from
     //    Naka, so the server never sees the call.
     let arguments = &msg["params"]["arguments"];
-    let reason = match check_call(rules, agent, tool, arguments) {
+    let (outcome, reason) = match check_call(rules, agent, tool, arguments) {
         Ok(Decision::Allow) => return Verdict::Forward,
-        Ok(Decision::Deny { reason }) => format!("Naka denied this call: {reason}"),
-        Ok(Decision::NeedsApproval { reason }) => {
-            format!("Naka is holding this call: {reason}")
+        Ok(Decision::Deny { reason }) => {
+            (Outcome::Denied, format!("Naka denied this call: {reason}"))
         }
-        // Uses the Display we wrote for PolicyError in policy.rs.
-        Err(e) => format!("Naka could not check this call: {e}"),
+        Ok(Decision::NeedsApproval { reason }) => (
+            Outcome::Held,
+            format!("Naka is holding this call: {reason}"),
+        ),
+        // Uses the Display we wrote for PolicyError in policy.rs. An agent
+        // with no rules is a "no", so it counts as denied.
+        Err(e) => (
+            Outcome::Denied,
+            format!("Naka could not check this call: {e}"),
+        ),
     };
-    tool_error(id, reason)
+    tool_error(id, reason, outcome)
 }
 
 /// A normal MCP tool result marked as an error. The agent reads `text` like
 /// any tool output, so the model sees why the call was refused.
-fn tool_error(id: &Value, text: String) -> Verdict {
+fn tool_error(id: &Value, text: String, outcome: Outcome) -> Verdict {
     let reply = json!({
         "jsonrpc": "2.0",
         "id": id,
@@ -113,6 +142,7 @@ fn tool_error(id: &Value, text: String) -> Verdict {
     Verdict::Reply {
         reply: reply.to_string(),
         reason: text,
+        outcome,
     }
 }
 
@@ -126,6 +156,7 @@ fn rpc_error(id: &Value, code: i64, message: &str) -> Verdict {
     Verdict::Reply {
         reply: reply.to_string(),
         reason: message.to_string(),
+        outcome: Outcome::Invalid,
     }
 }
 
@@ -183,6 +214,26 @@ mod tests {
         assert_eq!(reply["id"], "abc");
         let text = reply["result"]["content"][0]["text"].as_str().unwrap();
         assert!(text.contains("holding"), "text was: {text}");
+    }
+
+    #[test]
+    fn says_what_kind_of_refusal_it_was() {
+        let held =
+            r#"{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"write_file"}}"#;
+        assert!(matches!(
+            judge(held, &rules(), "claude"),
+            Verdict::Reply {
+                outcome: Outcome::Held,
+                ..
+            }
+        ));
+        assert!(matches!(
+            judge("not json", &rules(), "claude"),
+            Verdict::Reply {
+                outcome: Outcome::Invalid,
+                ..
+            }
+        ));
     }
 
     #[test]
