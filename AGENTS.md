@@ -6,7 +6,7 @@ Instructions for AI coding agents working in this repository. Humans should star
 
 Naka is a gateway written in Rust that sits between AI agents and MCP servers. It gives agents one endpoint for all tools, enforces per-agent allow-lists and rate limits, injects secrets so agents never hold them, runs custom rules as WebAssembly plugins, and records every tool call in an audit log that can be replayed.
 
-**Current state: milestone 1 has started.** The code is an early stdio proxy in front of one MCP server: it checks each tool call's name against the allow-list in `naka.toml`, and the file paths in its arguments against any path rules, refuses anything it can't read, and logs every message to `/tmp/naka.log` as JSON lines, which `naka replay` shows as a local web page. Check [docs/roadmap.md](docs/roadmap.md) for the current milestone before starting work.
+**Current state: milestone 1 is in progress.** The code is a working stdio proxy in front of one MCP server: it checks each tool call's name against the allow-list in `naka.toml`, and the file paths in its arguments against any path rules, refuses anything it can't read, and logs every message to `/tmp/naka.log` as JSON lines, which `naka replay` shows as a local web page. Check [docs/roadmap.md](docs/roadmap.md) for the current milestone before starting work.
 
 ## Learning mode
 
@@ -40,6 +40,7 @@ Claude Code users get the same approach from the `rust-learning` skill in `.clau
 | `docs/README.md` | Map of all docs and the docs conventions. Read it first. |
 | `docs/vision.md` | Problem, users, goals, non-goals, use cases. |
 | `docs/roadmap.md` | Milestones and task checklists. |
+| `docs/infra.md` | How Naka is shipped and where it runs (self-hosted only, ADR 0008). |
 | `docs/architecture/overview.md` | Components, request flow, open questions. |
 | `docs/architecture/security-model.md` | Threats handled and not handled. |
 | `docs/decisions/` | Decision records (ADRs). Accepted ones are binding. |
