@@ -1,8 +1,23 @@
 # Architecture overview
 
-> Status: Draft · Last updated: 2026-12-18
+> Status: Draft · Last updated: 2026-12-19
 
 **Everything on this page is proposed.** The only code so far is an early stdio proxy in front of one server; what it does today is listed in the [security model](security-model.md#what-the-code-does-today). This page describes the shape we're aiming for, so that milestone 1 starts in the right direction. Settled choices are recorded in [decisions/](../decisions/README.md).
+
+## How it works today
+
+The early proxy already shows the core idea:
+
+```
+Claude Code  <-- stdio -->  Naka  <-- stdio -->  MCP server (for example, a file server)
+```
+
+1. You tell Claude Code to start Naka instead of the real server (`claude mcp add naka-fs -- naka naka.toml <server command>`).
+2. Naka reads `naka.toml`, then starts the real server itself, as its own child program.
+3. Every message from Claude passes through Naka. Tool calls are checked against the rules; Naka forwards the allowed ones and answers the rest itself, so the server never sees them.
+4. Every message is written to the log, and `naka replay` shows it as a page.
+
+Claude doesn't know Naka's rules: it just can't reach the server except through Naka. Its own built-in tools (reading files, running a shell) don't go through Naka at all, which is why Naka protects most when it is an agent's only way to its tools. Naka never sees the conversation or the prompts, only tool calls and their results.
 
 ## The big picture
 

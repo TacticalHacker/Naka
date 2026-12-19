@@ -13,6 +13,7 @@ Each big technical choice gets one short file here, called a decision record (of
 | [0005](0005-async-runtime-and-http-stack.md) | Use Tokio, axum and reqwest | Accepted | 2026-12-19 |
 | [0006](0006-tool-naming.md) | Name merged tools as `server__tool` | Accepted | 2026-12-19 |
 | [0007](0007-config-format.md) | Write the config file in TOML | Accepted | 2026-12-19 |
+| [0008](0008-self-hosted-only.md) | Naka is self-hosted only, for now | Accepted | 2026-12-19 |
 
 ## How to add one
 

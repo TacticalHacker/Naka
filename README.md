@@ -7,7 +7,7 @@ Naka is a small gateway, written in Rust, that sits between AI agents (Claude, C
 > In India, a *naka* is a roadside checkpoint. Every vehicle stops, shows its papers, and is waved through or turned back. That is the whole idea.
 
 > [!NOTE]
-> **Naka is at the very start.** The first code is an early proxy: it sits in front of one MCP server, refuses tool calls that aren't on an allow-list in `naka.toml`, logs every message, and shows the log as a local replay page. Most of what's below is still planned, and the feature list describes what we are building, not what exists. To try the proxy, see [Development setup](docs/contributing.md#development-setup).
+> **Naka is early.** It already works in front of one MCP server on your own computer: it checks every tool call against your rules, blocks what isn't allowed, and shows everything on a replay page. Several servers, agent keys, secrets and plugins are still being built. See [what works today](#what-works-today).
 
 ---
 
@@ -32,12 +32,60 @@ Instead of connecting each agent to each server, agents connect to Naka, and Nak
                   └─ write to the audit log
 ```
 
-For every tool call, Naka will:
+If you know API gateways or a reverse proxy like Nginx, it's the same idea, for MCP tool calls instead of web requests. To the agent, Naka looks like an MCP server. To the real servers, Naka looks like an MCP client. In between, it decides what passes.
+
+**Why the agent obeys Naka.** It doesn't know Naka's rules at all. You set the agent up to start Naka instead of the real server, and Naka starts the real server behind itself. Every message has to pass through Naka, so a call Naka doesn't forward never reaches the server; the agent only gets Naka's "denied" answer.
+
+**What Naka can't stop.** Tools the agent has of its own, such as Claude Code's built-in file reading or shell, don't go through Naka. Naka protects most when it's the only way an agent can reach its tools.
+
+**What Naka sees.** Only tool calls ("read this file", "search GitHub for X") and what comes back. Your conversation with the AI, and your prompts, never pass through Naka.
+
+For every tool call, Naka will eventually:
 
 1. **Check who is asking.** Each agent has its own identity and its own list of allowed tools.
 2. **Apply your rules.** Built-in limits, plus rules you write as small WebAssembly plugins (for example, "block deletes outside 9 AM to 6 PM").
 3. **Add the secrets.** Tokens live in Naka, never in the agent's prompt or config.
 4. **Record it.** Every call, its inputs, the result and the decision go into an audit log you can replay step by step.
+
+## What works today
+
+| Works now | Still planned |
+| --- | --- |
+| Naka in front of **one** MCP server, on your own computer (stdio) | Several servers behind one Naka, with merged tool lists |
+| Allow-list per agent in `naka.toml`: allowed, held for approval, or denied by default | A key per agent, so different agents get different rules |
+| Path rules: limit file tools to certain folders, and never touch names like `.env` | Secrets kept in Naka and added to upstream calls |
+| Fails closed: anything Naka can't read is refused, never passed on | Rate limits |
+| Every message logged as JSON lines in `/tmp/naka.log` | Rules as WASM plugins |
+| `naka replay`: a local page showing each call, who decided, why, and which rule | Naka over HTTP, for cloud AI apps (see [shipping](docs/infra.md)) |
+
+## Quick start
+
+You need [Rust](https://rustup.rs/), Node.js (for the example file server) and [Claude Code](https://claude.com/claude-code). From this folder:
+
+1. **Build Naka:**
+   ```bash
+   cargo build -p naka
+   ```
+2. **Make your config** from the example. It lets Claude list and read files only inside `~/Documents/Workspace`, never `.env` or key files:
+   ```bash
+   cp naka.example.toml naka.toml
+   ```
+3. **Put Naka in front of a file server** in Claude Code. Naka takes its config file first, then the command for the real server:
+   ```bash
+   claude mcp add naka-fs -- "$PWD/target/debug/naka" "$PWD/naka.toml" \
+     npx -y @modelcontextprotocol/server-filesystem ~/Documents
+   ```
+4. **Open the replay page** in a second terminal, and leave it running:
+   ```bash
+   cargo run -p naka -- replay
+   ```
+   Then open http://127.0.0.1:7878.
+5. **Start `claude` in this folder** and ask it to use the naka-fs tools: list a folder in `~/Documents/Workspace` (allowed), read a file somewhere else in Documents (denied: outside the folder), read a `.env` file (denied: on the deny list), or write a file (held for approval). Each call shows up on the replay page, saying who asked, who decided, why, and which line of `naka.toml` decided it.
+
+Every config key is described in the [config reference](docs/reference/config.md). More detail on building and testing is in [contributing.md](docs/contributing.md#development-setup).
+
+> [!WARNING]
+> The log holds everything that passes through, including file names and contents. It stays on your machine, and the replay page only opens on your own computer. Don't share the log.
 
 ## What it will do
 
@@ -49,6 +97,10 @@ For every tool call, Naka will:
 | Rate limits | Stop a looping agent at 50 calls instead of 4,000. |
 | Rules as WASM plugins | Write your own checks in any language that compiles to WebAssembly. |
 | Audit log and replay | See exactly what an agent did, in order, with inputs and results. |
+
+## How you'll get it
+
+Naka will ship as one small program: no Rust, database or extra service needed to run it. You run your own copy; we don't run a hosted Naka ([ADR 0008](docs/decisions/0008-self-hosted-only.md)). The plan is ready-made downloads for Mac, Linux and Windows on GitHub Releases with a one-line install script, a Homebrew tap, and `cargo install naka`, with a Docker image later for teams. Nothing is published yet. Details are in [docs/infra.md](docs/infra.md).
 
 ## Who it's for
 
@@ -65,10 +117,10 @@ A first version over roughly two months:
 
 | Weeks | Milestone |
 | --- | --- |
-| 1-2 | A proxy that forwards MCP calls to several servers and logs each one |
-| 3-4 | Per-agent allow-lists, and secrets added by the gateway |
+| 1-2 | A proxy that forwards MCP calls to several servers and logs each one. **In progress:** works in front of one server. |
+| 3-4 | Per-agent allow-lists, and secrets added by the gateway. **Started early:** allow-lists and path rules work for one agent. |
 | 5-6 | Rules written as WASM plugins |
-| 7-8 | A web page that replays what an agent did, a launch post and a demo video |
+| 7-8 | A web page that replays what an agent did, a launch post and a demo video. **Started early:** `naka replay` works locally. |
 
 Details and progress: [docs/roadmap.md](docs/roadmap.md).
 
@@ -79,6 +131,8 @@ Details and progress: [docs/roadmap.md](docs/roadmap.md).
 | [Vision](docs/vision.md) | Why Naka exists, who it's for, what it won't do |
 | [Roadmap](docs/roadmap.md) | What we're building, in what order |
 | [Architecture](docs/architecture/overview.md) | How the pieces fit together |
+| [Shipping](docs/infra.md) | How Naka will be released and installed, and how cloud AI apps will reach it |
+| [Config reference](docs/reference/config.md) | Every key in `naka.toml` |
 | [Security model](docs/architecture/security-model.md) | What Naka protects against, and what it doesn't |
 | [Decisions](docs/decisions/README.md) | Why we made the big choices (Rust, WASM, ...) |
 | [Glossary](docs/glossary.md) | The words we use and what they mean |

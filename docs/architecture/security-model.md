@@ -26,7 +26,7 @@
 
 Being clear about these avoids false confidence:
 
-- **Agents that bypass Naka.** If an agent has another route to a server, or its own tokens, Naka can't see or stop those calls. Naka only helps when it is the only path.
+- **Agents that bypass Naka.** If an agent has another route to a server, or its own tokens, Naka can't see or stop those calls. Naka only helps when it is the only path. For example, Claude Code's built-in file reading and shell tools never go through Naka.
 - **Allowed but harmful actions.** If a tool is allowed, Naka can't judge whether a particular use of it is wise, beyond the rules you write.
 - **A compromised Naka host.** Anyone with control of the machine running Naka can read its secrets and change its rules.
 - **Bad upstream servers.** Naka doesn't make an untrustworthy MCP server safe. It can only limit what agents send to it and log what comes back.
@@ -36,6 +36,7 @@ Being clear about these avoids false confidence:
 
 Early milestone 1 behaviour, kept here so the promises above aren't mistaken for what runs now:
 
+- **Naka never sees the conversation.** Only tool calls and their results pass through it, never the user's prompts or the model's replies.
 - **Fail closed on what it can't read.** A message from the agent that isn't valid JSON, isn't a single JSON object, or is a tool call with no tool name is refused with a JSON-RPC error. It never reaches the server.
 - **Deny by default.** A tool call goes through only if the tool is on the agent's `allowed_tools`. Tools on `needs_approval` are refused with a "holding this call" message, since approvals don't exist yet. An agent with no rules at all has every call refused.
 - **Strict config.** Unknown keys, a missing `[[agents]]` list, or two blocks for the same agent stop Naka from starting.

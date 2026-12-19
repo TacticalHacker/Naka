@@ -8,6 +8,7 @@ This folder is the long-term memory of the project. It is written for people fir
 | --- | --- | --- |
 | [vision.md](vision.md) | The problem, who Naka is for, goals, non-goals, use cases | Rarely |
 | [roadmap.md](roadmap.md) | Milestones, what's done, what's next | Every milestone |
+| [infra.md](infra.md) | How Naka is released and installed, and where it runs | When the shipping plan changes |
 | [architecture/overview.md](architecture/overview.md) | Components, request flow, open design questions | As the design firms up |
 | [architecture/security-model.md](architecture/security-model.md) | What Naka defends against, and what it doesn't | As the design firms up |
 | [decisions/](decisions/README.md) | Decision records (ADRs): one file per big choice, never rewritten | When a big choice is made |

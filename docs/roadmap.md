@@ -10,11 +10,13 @@ The milestones and their goals come from the original plan. The task lists and "
 
 | Milestone | Weeks | State |
 | --- | --- | --- |
-| 0. Docs and design | Now | In progress |
-| 1. Proxy and logging | 1-2 | In progress |
-| 2. Allow-lists and secrets | 3-4 | Not started |
+| 0. Docs and design | Now | Mostly done: licence and ADR 0002 still open |
+| 1. Proxy and logging | 1-2 | In progress: works in front of one server |
+| 2. Allow-lists and secrets | 3-4 | Started early: allow-list and path rules for one agent |
 | 3. WASM rule plugins | 5-6 | Not started |
-| 4. Replay page and launch | 7-8 | Not started |
+| 4. Replay page and launch | 7-8 | Started early: local replay page |
+
+How Naka will be shipped, and why it's self-hosted, is in [infra.md](infra.md).
 
 Update this table whenever a milestone starts or finishes.
 
@@ -25,7 +27,8 @@ Update this table whenever a milestone starts or finishes.
 **Goal:** agree on what we're building before writing code.
 
 - [x] README, vision, roadmap and docs layout
-- [ ] Agree the first decision records ([Rust](decisions/0001-build-in-rust.md), [WASM plugins](decisions/0002-policy-rules-as-wasm-plugins.md))
+- [ ] Agree the first decision records. [Rust](decisions/0001-build-in-rust.md) is accepted; [WASM plugins](decisions/0002-policy-rules-as-wasm-plugins.md) is still proposed, to agree with Nikhil.
+- [x] Decide who runs Naka: self-hosted only ([ADR 0008](decisions/0008-self-hosted-only.md))
 - [x] Answer the open questions in [architecture/overview.md](architecture/overview.md#open-questions) that block milestone 1
 - [ ] Choose a licence
 
@@ -51,10 +54,11 @@ Proposed tasks:
 Proposed tasks:
 
 - [ ] Agent identity (for example, a key per agent)
-- [ ] Per-agent allow-list of servers and tools, deny by default
+- [ ] Per-agent allow-list of servers and tools, deny by default. Works for tools, for one agent (`[[agents]]` in `naka.toml`); servers come with milestone 1.
+- [x] Path rules: limit file tools to folders and refuse names like `.env` (done early; see the [config reference](reference/config.md))
 - [ ] Secrets stored by Naka and added to upstream requests
 - [ ] Per-agent, per-tool rate limits
-- [ ] Denied calls are logged with the reason
+- [x] Denied calls are logged with the reason, and with the part of `naka.toml` that decided
 
 **Done when:** two agents with different allow-lists see different tools, a blocked call is refused with a clear reason, and no token appears in any agent's config or prompt.
 
@@ -77,9 +81,9 @@ Proposed tasks:
 
 Proposed tasks:
 
-- [ ] Web page that lists sessions and replays each call in order. An early local version exists: `naka replay` (see [contributing.md](contributing.md#see-the-replay-page)).
+- [ ] Web page that lists sessions and replays each call in order. An early local version exists: `naka replay` shows each call, who decided, why and which rule (see [contributing.md](contributing.md#see-the-replay-page)).
 - [ ] Five-minute quick-start guide, tested by someone who hasn't seen the project
-- [ ] Release binaries for macOS, Linux and Windows
+- [ ] Release binaries for macOS, Linux and Windows, plus Homebrew and crates.io (plan in [infra.md](infra.md))
 - [ ] Launch post
 - [ ] Tactical Hacker demo video showing use cases 2 and 6
 
@@ -95,4 +99,5 @@ Not planned yet. Each needs a decision before it moves up.
 - Sign-in through an identity provider (SSO) for agents and people
 - Export the audit log to other tools (for example, OpenTelemetry or a SIEM)
 - Hiding sensitive data in results before they reach the model
-- A hosted demo
+- A hosted demo (a demo only: Naka itself stays self-hosted, [ADR 0008](decisions/0008-self-hosted-only.md))
+- Naka over HTTP at an internet address, with sign-in, so cloud AI apps (Claude on a phone or the web, Copilot on github.com) can use it. See [infra.md](infra.md#where-naka-runs)
