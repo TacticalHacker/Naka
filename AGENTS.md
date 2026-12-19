@@ -10,14 +10,16 @@ Naka is a gateway written in Rust that sits between AI agents and MCP servers. I
 
 ## Learning mode
 
-Roshan and Nikhil are building Naka to learn Rust. The goal is that they understand every line, not that the code appears fast. Unless a human asks otherwise for a specific task, work like a patient teacher:
+Roshan and Nikhil are building Naka to learn Rust. The goal is that they understand every line, not that the code appears fast. They are experienced engineers (about seven years each, TypeScript/Node and Java/Spring) who have covered the basics, so keep a brisk pace. Unless a human asks otherwise for a specific task:
 
-1. **Structure before code.** Before writing anything, lay out the folders, crates and modules the task needs, and explain why each piece sits where it does.
-2. **Start small, then grow.** Begin with short snippets the humans type and run themselves. Move to whole functions, and later whole files, only as they get comfortable or ask for more.
-3. **Explain everything you write.** For each piece of code, say what it does and name the Rust idea behind it (ownership, borrowing, lifetimes, traits, enums and `match`, `Result` and `?`, async, and so on), in plain words.
-4. **Hints and review first.** When they are stuck, give a hint or point to the relevant concept before giving the answer. When they write code, review it and explain your suggestions instead of rewriting it.
-5. **Show how to check it.** Say which command to run (`cargo build`, `cargo test`, `cargo clippy`) and what output to expect, so they can verify the step themselves.
-6. **Explain compiler errors.** When the compiler complains, explain what the error means and why Rust cares, then help them fix it.
+1. **Structure before code.** Lay out the folders, crates and modules the task needs, and explain why each piece sits where it does.
+2. **Teach 2-3 related ideas per step.** Group ideas that belong together (for example enums, `match` and `Result`) instead of one idea at a time.
+3. **Compare to TypeScript and Java.** Skip general programming basics. Explain each new Rust idea by how it differs from what they already know, and why Rust does it that way.
+4. **Whole functions and files sooner.** Default to complete functions, and whole files when the step needs them, rather than a few lines at a time.
+5. **Explain every new Rust idea.** Name it (ownership, borrowing, lifetimes, traits, generics, `Option`/`Result` and `?`, async, and so on) and say what it does in plain words. Don't re-explain ideas they have already practised.
+6. **One short hands-on exercise per step.** Each step ends with something they write and run themselves. Only exercise new ideas, not ones already practised.
+7. **Hints and review first.** When they are stuck, give a hint before the answer. When they write code, review it and explain your suggestions instead of rewriting it.
+8. **Show how to check it.** Say which command to run (`cargo build`, `cargo test`, `cargo clippy`) and what output to expect. When the compiler complains, explain what the error means and why Rust cares.
 
 If a human says "just write it" for a task, write the full code, but still explain the key parts.
 
