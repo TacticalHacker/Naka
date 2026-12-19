@@ -1,6 +1,6 @@
 # Security model
 
-> Status: Draft · Last updated: 2026-12-18
+> Status: Draft · Last updated: 2026-12-19
 
 **Proposed.** Naka is a security tool, so we write down early what it should protect against and what it can't. This keeps promises honest and guides design choices. Update it whenever the design changes.
 
@@ -31,6 +31,18 @@ Being clear about these avoids false confidence:
 - **A compromised Naka host.** Anyone with control of the machine running Naka can read its secrets and change its rules.
 - **Bad upstream servers.** Naka doesn't make an untrustworthy MCP server safe. It can only limit what agents send to it and log what comes back.
 - **The model's own reasoning.** Naka looks at tool calls, not at what the model says in chat.
+
+## What the code does today
+
+Early milestone 1 behaviour, kept here so the promises above aren't mistaken for what runs now:
+
+- **Fail closed on what it can't read.** A message from the agent that isn't valid JSON, isn't a single JSON object, or is a tool call with no tool name is refused with a JSON-RPC error. It never reaches the server.
+- **Deny by default.** A tool call goes through only if the tool is on the agent's `allowed_tools`. Tools on `needs_approval` are refused with a "holding this call" message, since approvals don't exist yet. An agent with no rules at all has every call refused.
+- **Strict config.** Unknown keys, a missing `[[agents]]` list, or two blocks for the same agent stop Naka from starting.
+- **Only tool names are checked.** Arguments are not, so allowing `read_text_file` allows it on every path the server can reach. Rules on arguments are the next step.
+- **One identity.** Every caller is checked as the agent `claude`. Real agent identity comes in milestone 2.
+- **The log is not safe to share.** `/tmp/naka.log` holds every message in full, including file names, file contents and any secrets a tool returns. It isn't the audit log yet, and nothing is masked.
+- **Server messages aren't checked.** Replies, including the tool list, pass back to the agent unchanged.
 
 ## Rules for contributors
 

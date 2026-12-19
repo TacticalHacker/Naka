@@ -2,7 +2,7 @@
 
 > Status: Draft · Last updated: 2026-12-18
 
-**Everything on this page is proposed.** No code exists yet. This page describes the shape we're aiming for, so that milestone 1 starts in the right direction. Settled choices are recorded in [decisions/](../decisions/README.md).
+**Everything on this page is proposed.** The only code so far is an early stdio proxy in front of one server; what it does today is listed in the [security model](security-model.md#what-the-code-does-today). This page describes the shape we're aiming for, so that milestone 1 starts in the right direction. Settled choices are recorded in [decisions/](../decisions/README.md).
 
 ## The big picture
 

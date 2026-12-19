@@ -6,7 +6,7 @@ Instructions for AI coding agents working in this repository. Humans should star
 
 Naka is a gateway written in Rust that sits between AI agents and MCP servers. It gives agents one endpoint for all tools, enforces per-agent allow-lists and rate limits, injects secrets so agents never hold them, runs custom rules as WebAssembly plugins, and records every tool call in an audit log that can be replayed.
 
-**Current state: design only. No code exists yet.** Check [docs/roadmap.md](docs/roadmap.md) for the current milestone before starting work.
+**Current state: milestone 1 has started.** The code is an early stdio proxy in front of one MCP server: it checks each tool call's name against the allow-list in `naka.toml`, refuses anything it can't read, and logs every message to `/tmp/naka.log`. Check [docs/roadmap.md](docs/roadmap.md) for the current milestone before starting work.
 
 ## Learning mode
 
@@ -33,6 +33,10 @@ Claude Code users get the same approach from the `rust-learning` skill in `.clau
 | `AGENTS.md` | This file. |
 | `CLAUDE.md` | Points Claude Code to this file. |
 | `.claude/skills/rust-learning/` | Claude Code skill that applies the Learning mode section above. |
+| `Cargo.toml` | Cargo workspace. Every folder in `crates/` is a member. |
+| `crates/naka/` | The `naka` program. Only reads the command line and config, then calls `naka-core`. Keep it thin. |
+| `crates/naka-core/` | All the logic, as a library so it can be tested: `config` (reads `naka.toml`), `policy` (allow, deny or hold), `gate` (judges one message), `proxy` (stdio plumbing), plus `audit` and `info`. |
+| `naka.example.toml` | Example config. Copy it to `naka.toml`, which git ignores. |
 | `docs/README.md` | Map of all docs and the docs conventions. Read it first. |
 | `docs/vision.md` | Problem, users, goals, non-goals, use cases. |
 | `docs/roadmap.md` | Milestones and task checklists. |
@@ -65,4 +69,4 @@ When sources disagree, trust them in this order: code, then accepted decision re
 - [ ] No `Co-Authored-By` lines for AI tools in any commit
 - [ ] Docs, roadmap and this map updated if affected
 - [ ] No secrets in code, logs, tests or fixtures
-- [ ] Build, test and lint commands pass (once they exist; see `docs/contributing.md`)
+- [ ] `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` and `cargo test` pass (see `docs/contributing.md`)

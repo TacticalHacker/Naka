@@ -14,7 +14,9 @@ This folder is the long-term memory of the project. It is written for people fir
 | [glossary.md](glossary.md) | Words used across the project | When a new term appears |
 | [contributing.md](contributing.md) | How we branch, review, commit and keep docs current | Rarely |
 
-New folders are added only when there is something to put in them. Expected later: `guides/` (how to run and configure Naka) and `reference/` (config format, plugin API, log format).
+| [reference/config.md](reference/config.md) | Every key in `naka.toml` | Whenever a config key changes |
+
+New folders are added only when there is something to put in them. Expected later: `guides/` (how to run and configure Naka), and more `reference/` pages (plugin API, log format).
 
 ## Conventions
 
