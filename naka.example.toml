@@ -1,0 +1,18 @@
+# Example Naka config. Copy it to naka.toml and change the rules to suit you:
+#
+#   cp naka.example.toml naka.toml
+#
+# Every key is described in docs/reference/config.md. Unknown keys are an
+# error, so a typo stops Naka from starting instead of quietly doing nothing.
+
+# One [[agents]] block per agent. Until agents get their own keys
+# (milestone 2), Naka checks every call as the agent named "claude".
+[[agents]]
+agent = "claude"
+
+# Tools this agent may call. Anything not listed is refused.
+allowed_tools = ["list_directory", "list_allowed_directories"]
+
+# Optional. Tools that need a human's OK. For now Naka refuses these with a
+# "holding this call" message; real approvals come in a later milestone.
+needs_approval = ["write_file", "edit_file"]

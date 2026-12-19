@@ -1,0 +1,8 @@
+[package]
+name = "naka"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+naka-core = { version = "0.1.0", path = "../naka-core" }
+tokio = { version = "1.54.2", features = ["macros", "rt-multi-thread"] }
