@@ -11,8 +11,18 @@
 agent = "claude"
 
 # Tools this agent may call. Anything not listed is refused.
-allowed_tools = ["list_directory", "list_allowed_directories"]
+allowed_tools = ["list_allowed_directories", "list_directory", "read_text_file"]
 
 # Optional. Tools that need a human's OK. For now Naka refuses these with a
 # "holding this call" message; real approvals come in a later milestone.
 needs_approval = ["write_file", "edit_file"]
+
+# Optional. Extra checks on the paths inside calls to allowed tools.
+# [[agents.path_rules]] belongs to the [[agents]] block just above it.
+# Here: listing and reading only inside Documents/Workspace, and never
+# secrets such as .env files or private keys, wherever they sit.
+[[agents.path_rules]]
+tools = ["list_directory", "read_text_file"]
+arguments = ["path"]
+allow_under = ["~/Documents/Workspace"]
+deny_names = [".env", ".env.*", "*.pem", "*.key", ".ssh", ".aws"]

@@ -7,7 +7,7 @@
 
 use serde_json::{Value, json};
 
-use crate::policy::{AgentRule, Decision, check};
+use crate::policy::{AgentRule, Decision, check_call};
 
 /// What to do with one message from the agent.
 ///
@@ -83,9 +83,11 @@ pub fn judge(line: &str, rules: &[AgentRule], agent: &str) -> Verdict {
         );
     };
 
-    // 5. Ask the policy. Allowed calls go through; everything else gets an
-    //    answer from Naka, so the server never sees the call.
-    let reason = match check(rules, agent, tool) {
+    // 5. Ask the policy, passing the arguments so path rules can look at
+    //    them. Allowed calls go through; everything else gets an answer from
+    //    Naka, so the server never sees the call.
+    let arguments = &msg["params"]["arguments"];
+    let reason = match check_call(rules, agent, tool, arguments) {
         Ok(Decision::Allow) => return Verdict::Forward,
         Ok(Decision::Deny { reason }) => format!("Naka denied this call: {reason}"),
         Ok(Decision::NeedsApproval { reason }) => {
@@ -136,6 +138,7 @@ mod tests {
             agent: "claude".to_string(),
             allowed_tools: vec!["list_directory".to_string()],
             needs_approval: vec!["write_file".to_string()],
+            path_rules: vec![],
         }]
     }
 

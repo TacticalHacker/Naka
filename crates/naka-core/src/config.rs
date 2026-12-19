@@ -130,6 +130,11 @@ impl Config {
                     rule.agent
                 ));
             }
+            for path_rule in &rule.path_rules {
+                path_rule
+                    .validate(&rule.allowed_tools)
+                    .map_err(|problem| format!("agent `{}`: {problem}", rule.agent))?;
+            }
         }
         Ok(())
     }
@@ -155,6 +160,40 @@ mod tests {
                 .allowed_tools
                 .contains(&"list_directory".to_string())
         );
+        assert_eq!(config.agents[0].path_rules.len(), 1);
+    }
+
+    #[test]
+    fn rejects_a_path_rule_for_a_tool_that_is_not_allowed() {
+        let text = r#"
+            [[agents]]
+            agent = "claude"
+            allowed_tools = ["list_directory"]
+
+            [[agents.path_rules]]
+            tools = ["read_text_file"]
+            arguments = ["path"]
+            allow_under = ["/work"]
+        "#;
+        let config = Config::from_toml(text).unwrap();
+        let problem = config.validate().unwrap_err();
+        assert!(problem.contains("read_text_file"), "problem was: {problem}");
+    }
+
+    #[test]
+    fn rejects_a_misspelled_key_in_a_path_rule() {
+        let text = r#"
+            [[agents]]
+            agent = "claude"
+            allowed_tools = ["read_text_file"]
+
+            [[agents.path_rules]]
+            tools = ["read_text_file"]
+            arguments = ["path"]
+            allow_undr = ["/work"]
+        "#;
+        let error = Config::from_toml(text).unwrap_err().to_string();
+        assert!(error.contains("allow_undr"), "message was: {error}");
     }
 
     #[test]

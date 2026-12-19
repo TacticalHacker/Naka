@@ -3,6 +3,9 @@
 use std::fmt;
 
 use serde::Deserialize;
+use serde_json::Value;
+
+use crate::paths::PathRule;
 
 /// The answer for one tool call.
 #[derive(Debug, PartialEq)]
@@ -58,6 +61,10 @@ pub struct AgentRule {
     // an empty list. Most agents won't need approvals, so the key is optional.
     #[serde(default)]
     pub needs_approval: Vec<String>,
+    /// Extra checks on the paths inside calls to allowed tools. In TOML,
+    /// each one is an `[[agents.path_rules]]` block under its agent. Optional.
+    #[serde(default)]
+    pub path_rules: Vec<PathRule>,
 }
 
 /// Checks one call. A known agent always gets a Decision;
@@ -82,6 +89,33 @@ pub fn check(rules: &[AgentRule], agent: &str, tool: &str) -> Result<Decision, P
     Err(PolicyError::UnknownAgent(agent.to_string()))
 }
 
+/// Checks one call, its arguments included: first the tool name with
+/// [`check`], then, for an allowed tool, every path rule that covers it.
+/// One failing path rule turns Allow into Deny.
+pub fn check_call(
+    rules: &[AgentRule],
+    agent: &str,
+    tool: &str,
+    arguments: &Value,
+) -> Result<Decision, PolicyError> {
+    let decision = check(rules, agent, tool)?;
+    if decision != Decision::Allow {
+        return Ok(decision);
+    }
+    // `check` succeeded, so the agent has a rule. `find` hands back an
+    // Option anyway, and `if let` handles it without an `unwrap` that could
+    // crash.
+    if let Some(rule) = rules.iter().find(|r| r.agent == agent) {
+        // `filter` keeps only the path rules that cover this tool.
+        for path_rule in rule.path_rules.iter().filter(|p| p.applies_to(tool)) {
+            if let Err(reason) = path_rule.check(arguments) {
+                return Ok(Decision::Deny { reason });
+            }
+        }
+    }
+    Ok(Decision::Allow)
+}
+
 // ---------------------------------------------------------------------------
 // Tests
 //
@@ -103,6 +137,12 @@ mod tests {
             agent: "claude".to_string(),
             allowed_tools: vec!["list_directory".to_string()],
             needs_approval: vec!["write_file".to_string()],
+            path_rules: vec![PathRule {
+                tools: vec!["list_directory".to_string()],
+                arguments: vec!["path".to_string()],
+                allow_under: vec!["/work".to_string()],
+                deny_names: vec![],
+            }],
         }]
     }
 
@@ -141,5 +181,29 @@ mod tests {
             check(&rules(), "cursor", "list_directory"),
             Err(PolicyError::UnknownAgent("cursor".to_string()))
         );
+    }
+
+    #[test]
+    fn check_call_applies_path_rules_to_allowed_tools() {
+        let inside = serde_json::json!({ "path": "/work/notes" });
+        let outside = serde_json::json!({ "path": "/etc" });
+        assert_eq!(
+            check_call(&rules(), "claude", "list_directory", &inside),
+            Ok(Decision::Allow)
+        );
+        assert!(matches!(
+            check_call(&rules(), "claude", "list_directory", &outside),
+            Ok(Decision::Deny { .. })
+        ));
+    }
+
+    #[test]
+    fn check_call_keeps_name_decisions() {
+        // A tool that isn't allowed stays denied, whatever its arguments.
+        let args = serde_json::json!({ "path": "/work/notes" });
+        assert!(matches!(
+            check_call(&rules(), "claude", "read_text_file", &args),
+            Ok(Decision::Deny { .. })
+        ));
     }
 }

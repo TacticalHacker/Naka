@@ -61,7 +61,7 @@ Run all of these before you open a pull request.
    ```
 
 4. In another terminal, watch every message pass: `tail -F /tmp/naka.log`. Lines starting `BLOCKED` are calls Naka answered itself.
-5. Start `claude` in the repo folder and ask it to list, then read, files in Documents. With the example config, listing works and reading is refused.
+5. Start `claude` in the repo folder and try a few calls. With the example config, listing and reading inside `~/Documents/Workspace` work; anything elsewhere in Documents, and any `.env` or `*.pem` file, is refused.
 
 The log holds full messages, file names and contents included, so don't share it or commit it.
 
