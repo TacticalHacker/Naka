@@ -43,9 +43,25 @@ pub struct Replay {
 }
 
 /// One run of Naka, from start to finish.
-#[derive(Debug, Serialize)]
+///
+/// The `Option` fields answer "who was talking to whom" for the page's
+/// header. Each is None until the log says so (and stays None for logs
+/// written before Naka recorded it).
+#[derive(Debug, Default, Serialize)]
 pub struct Session {
     pub id: u64,
+    /// The agent name Naka checked calls as, from naka.toml's `[[agents]]`.
+    pub agent: Option<String>,
+    /// The config file Naka read its rules from.
+    pub config: Option<String>,
+    /// The command Naka ran to start the MCP server.
+    pub server_command: Option<String>,
+    /// The program on the agent side, from the MCP start-up handshake,
+    /// such as `claude-code 2.1.0`.
+    pub client: Option<String>,
+    /// The MCP server's own name for itself, from the same handshake, such
+    /// as `secure-filesystem-server 0.2.0`.
+    pub server: Option<String>,
     pub events: Vec<Event>,
 }
 
@@ -93,6 +109,11 @@ pub struct Call {
     pub status: Status,
     /// Why Naka stopped it, for anything but Allowed.
     pub reason: Option<String>,
+    /// Which part of naka.toml allowed or stopped it.
+    pub rule: Option<String>,
+    /// For an allowed call: the error the *server* sent back, if it refused
+    /// or failed. Naka let it through; the server said no.
+    pub server_error: Option<String>,
     /// The full request, as the agent sent it.
     pub request: Value,
     /// The full answer, from the server or from Naka. None if none came back
@@ -130,16 +151,18 @@ pub fn build_replay(log_text: &str) -> Replay {
         // `last()` returns an Option, and `map` reaches inside it: "the id of
         // the last session, if there is one".
         if sessions.last().map(|s| s.id) != Some(entry.session) {
+            // `..Session::default()` fills every field we don't name with its
+            // default: None for the Options, an empty Vec for events.
             sessions.push(Session {
                 id: entry.session,
-                events: Vec::new(),
+                ..Session::default()
             });
             waiting.clear();
         }
         // We just made sure there's at least one session, so `expect` can't
         // fail here.
-        let events = &mut sessions.last_mut().expect("a session exists").events;
-        add_entry(events, &mut waiting, entry);
+        let session = sessions.last_mut().expect("a session exists");
+        add_entry(session, &mut waiting, entry);
     }
 
     // Newest run first, so the latest is what you see when the page opens.
@@ -151,12 +174,33 @@ pub fn build_replay(log_text: &str) -> Replay {
 }
 
 /// Adds one log entry to a session: either as a new call, as the answer to a
-/// waiting call, or as a plain message.
-fn add_entry(events: &mut Vec<Event>, waiting: &mut HashMap<String, usize>, entry: LogEntry) {
+/// waiting call, or as a plain message. Along the way, picks up who is
+/// talking: the agent and config from Naka's start entry, and the client's
+/// and server's names from the MCP handshake.
+fn add_entry(session: &mut Session, waiting: &mut HashMap<String, usize>, entry: LogEntry) {
     let message = &entry.message;
     let id_key = message["id"].to_string();
 
+    // `name_and_version` returns an Option; `or` keeps what we already had
+    // if this message doesn't carry the name. Like `a ?? b` in TS, but
+    // reading right to left: new value if there is one, else the old.
+    session.client = name_and_version(&message["params"]["clientInfo"]).or(session.client.take());
+    session.server = name_and_version(&message["result"]["serverInfo"]).or(session.server.take());
+
+    let events = &mut session.events;
     match entry.direction {
+        Direction::SessionStart => {
+            session.agent = message["agent"].as_str().map(str::to_string);
+            session.config = message["config"].as_str().map(str::to_string);
+            // The command is a JSON list; join it back into one line.
+            session.server_command = message["server_command"].as_array().map(|parts| {
+                parts
+                    .iter()
+                    .filter_map(|part| part.as_str())
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            });
+        }
         // A message from the agent. If it's a tool call, start a card.
         Direction::AgentToServer | Direction::Blocked if message["method"] == "tools/call" => {
             let status = match (entry.direction, entry.outcome) {
@@ -176,6 +220,8 @@ fn add_entry(events: &mut Vec<Event>, waiting: &mut HashMap<String, usize>, entr
                 arguments: message["params"]["arguments"].clone(),
                 status,
                 reason: entry.reason.clone(),
+                rule: entry.rule.clone(),
+                server_error: None,
                 request: entry.message.clone(),
                 response: None,
                 response_at_ms: None,
@@ -192,6 +238,11 @@ fn add_entry(events: &mut Vec<Event>, waiting: &mut HashMap<String, usize>, entr
             if let Some(index) = waiting.remove(&id_key)
                 && let Some(Event::Call(call)) = events.get_mut(index)
             {
+                // Only the server can send a *server* error. Naka's own
+                // answers to blocked calls are explained by `reason`.
+                if entry.direction == Direction::ServerToAgent {
+                    call.server_error = error_text(&entry.message);
+                }
                 call.response = Some(entry.message);
                 call.response_at_ms = Some(entry.at_ms);
                 return;
@@ -200,6 +251,33 @@ fn add_entry(events: &mut Vec<Event>, waiting: &mut HashMap<String, usize>, entr
         }
         _ => events.push(plain_message(entry)),
     }
+}
+
+/// "name version" from an MCP `clientInfo` or `serverInfo` object, or None
+/// if `info` isn't one.
+fn name_and_version(info: &Value) -> Option<String> {
+    let name = info["name"].as_str()?;
+    Some(match info["version"].as_str() {
+        Some(version) => format!("{name} {version}"),
+        None => name.to_string(),
+    })
+}
+
+/// The error inside a server's answer, if it is one: either a JSON-RPC
+/// `error`, or a tool result marked `isError` (then its text).
+fn error_text(response: &Value) -> Option<String> {
+    if let Some(message) = response["error"]["message"].as_str() {
+        return Some(message.to_string());
+    }
+    if response["result"]["isError"] != true {
+        return None;
+    }
+    let text: Vec<&str> = response["result"]["content"]
+        .as_array()?
+        .iter()
+        .filter_map(|block| block["text"].as_str())
+        .collect();
+    Some(text.join("\n"))
 }
 
 fn plain_message(entry: LogEntry) -> Event {
@@ -358,6 +436,72 @@ mod tests {
         assert_eq!(call.status, Status::Held);
         assert_eq!(call.reason.as_deref(), Some("needs approval"));
         assert!(call.response.is_some());
+    }
+
+    #[test]
+    fn learns_who_is_talking_and_why() {
+        let log = [
+            line(
+                1,
+                1,
+                "session_start",
+                "",
+                r#"{"agent":"claude","config":"/w/naka.toml","server_command":["npx","server-filesystem"]}"#,
+            ),
+            line(
+                1,
+                2,
+                "agent_to_server",
+                "",
+                r#"{"id":0,"method":"initialize","params":{"clientInfo":{"name":"claude-code","version":"2.1"}}}"#,
+            ),
+            line(
+                1,
+                3,
+                "server_to_agent",
+                "",
+                r#"{"id":0,"result":{"serverInfo":{"name":"fs-server","version":"0.2"}}}"#,
+            ),
+            line(
+                1,
+                4,
+                "agent_to_server",
+                r#","rule":"agent \"claude\" › allowed_tools""#,
+                r#"{"id":1,"method":"tools/call","params":{"name":"read_text_file"}}"#,
+            ),
+            line(
+                1,
+                5,
+                "server_to_agent",
+                "",
+                r#"{"id":1,"result":{"isError":true,"content":[{"type":"text","text":"Access denied"}]}}"#,
+            ),
+        ]
+        .join("\n");
+
+        let replay = build_replay(&log);
+        let session = &replay.sessions[0];
+        assert_eq!(session.agent.as_deref(), Some("claude"));
+        assert_eq!(session.config.as_deref(), Some("/w/naka.toml"));
+        assert_eq!(
+            session.server_command.as_deref(),
+            Some("npx server-filesystem")
+        );
+        assert_eq!(session.client.as_deref(), Some("claude-code 2.1"));
+        assert_eq!(session.server.as_deref(), Some("fs-server 0.2"));
+        // The start entry isn't an event on the timeline.
+        assert_eq!(session.events.len(), 3);
+
+        let Event::Call(call) = &session.events[2] else {
+            panic!("expected a call");
+        };
+        assert_eq!(
+            call.rule.as_deref(),
+            Some(r#"agent "claude" › allowed_tools"#)
+        );
+        // Naka allowed it, but the server refused.
+        assert_eq!(call.status, Status::Allowed);
+        assert_eq!(call.server_error.as_deref(), Some("Access denied"));
     }
 
     #[test]
