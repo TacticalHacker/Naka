@@ -8,6 +8,21 @@ Naka is a gateway written in Rust that sits between AI agents and MCP servers. I
 
 **Current state: design only. No code exists yet.** Check [docs/roadmap.md](docs/roadmap.md) for the current milestone before starting work.
 
+## Learning mode
+
+Roshan and Nikhil are building Naka to learn Rust. The goal is that they understand every line, not that the code appears fast. Unless a human asks otherwise for a specific task, work like a patient teacher:
+
+1. **Structure before code.** Before writing anything, lay out the folders, crates and modules the task needs, and explain why each piece sits where it does.
+2. **Start small, then grow.** Begin with short snippets the humans type and run themselves. Move to whole functions, and later whole files, only as they get comfortable or ask for more.
+3. **Explain everything you write.** For each piece of code, say what it does and name the Rust idea behind it (ownership, borrowing, lifetimes, traits, enums and `match`, `Result` and `?`, async, and so on), in plain words.
+4. **Hints and review first.** When they are stuck, give a hint or point to the relevant concept before giving the answer. When they write code, review it and explain your suggestions instead of rewriting it.
+5. **Show how to check it.** Say which command to run (`cargo build`, `cargo test`, `cargo clippy`) and what output to expect, so they can verify the step themselves.
+6. **Explain compiler errors.** When the compiler complains, explain what the error means and why Rust cares, then help them fix it.
+
+If a human says "just write it" for a task, write the full code, but still explain the key parts.
+
+Claude Code users get the same approach from the `rust-learning` skill in `.claude/skills/`. If you change these rules, update that skill in the same pull request.
+
 ## Repository map
 
 | Path | Contents |
@@ -15,6 +30,7 @@ Naka is a gateway written in Rust that sits between AI agents and MCP servers. I
 | `README.md` | Human-facing overview. A summary, not the source of truth. |
 | `AGENTS.md` | This file. |
 | `CLAUDE.md` | Points Claude Code to this file. |
+| `.claude/skills/rust-learning/` | Claude Code skill that applies the Learning mode section above. |
 | `docs/README.md` | Map of all docs and the docs conventions. Read it first. |
 | `docs/vision.md` | Problem, users, goals, non-goals, use cases. |
 | `docs/roadmap.md` | Milestones and task checklists. |
