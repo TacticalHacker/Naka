@@ -1,8 +1,8 @@
 # 0007. Write the config file in TOML
 
-- **Status:** Proposed
-- **Date:** 2026-12-18
-- **Deciders:** Roshan, Nikhil (to agree)
+- **Status:** Accepted
+- **Date:** 2026-12-19
+- **Deciders:** Roshan
 
 ## Context
 
@@ -17,7 +17,7 @@ What we found (checked 2026-12-18):
 
 ## Decision
 
-**Proposed:** The config file is **TOML**, read with the `toml` crate and serde.
+The config file is **TOML**, read with the `toml` crate and serde.
 
 - Unknown keys are an **error**, not ignored, so a typo like `alow` can't silently turn a rule off. This follows "fail closed".
 - The whole file is checked at start-up, and Naka refuses to start with a clear message naming the line and key.
@@ -27,7 +27,7 @@ What we found (checked 2026-12-18):
 An illustration of the shape only. The key names are **not final** and nothing reads this file yet:
 
 ```toml
-# Illustration only: proposed shape, not a working config.
+# Illustration only: planned shape, not a working config yet.
 [servers.files]
 command = "npx"
 args = ["-y", "@modelcontextprotocol/server-filesystem", "/Users/me/projects"]
@@ -40,7 +40,7 @@ url = "https://mcp.example.com/mcp"
 
 | Option | For | Against |
 | --- | --- | --- |
-| **TOML (proposed)** | Comments; clear types; familiar from Cargo and Codex; well-supported crate | Deeply nested data gets wordy; less common outside Rust and Python |
+| **TOML (chosen)** | Comments; clear types; familiar from Cargo and Codex; well-supported crate | Deeply nested data gets wordy; less common outside Rust and Python |
 | JSON | Matches Claude Desktop's `mcpServers` files; every tool reads it | No comments; easy to break with a trailing comma; poor for a file people review |
 | YAML | Very common in DevOps; good for nesting | Main Rust crate deprecated; indentation and type surprises are risky for a security config |
 | KDL or JSON5 | Readable; comments | Few people know them; smaller libraries |

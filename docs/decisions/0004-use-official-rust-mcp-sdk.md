@@ -1,8 +1,8 @@
 # 0004. Use the official Rust MCP SDK (rmcp)
 
-- **Status:** Proposed
-- **Date:** 2026-12-18
-- **Deciders:** Roshan, Nikhil (to agree)
+- **Status:** Accepted
+- **Date:** 2026-12-19
+- **Deciders:** Roshan
 
 ## Context
 
@@ -19,7 +19,7 @@ What we found (checked 2026-12-18):
 
 ## Decision
 
-**Proposed:** Use **rmcp** for the protocol and both transports. Keep it behind one small module inside Naka, so the rest of the code uses our own types and an SDK upgrade touches one place. Start milestone 1 with a short spike (a day or two) that checks the three things a gateway needs and an ordinary server doesn't:
+Use **rmcp** for the protocol and both transports. Keep it behind one small module inside Naka, so the rest of the code uses our own types and an SDK upgrade touches one place. Start milestone 1 with a short spike (a day or two) that checks the three things a gateway needs and an ordinary server doesn't:
 
 1. A server built with rmcp can return a tool list assembled at run time, from several upstream servers, and forward each call.
 2. Fields Naka doesn't know about (new spec fields, `_meta`, extensions) survive the trip from agent to upstream server and back. A gateway must not silently drop them.
@@ -27,11 +27,13 @@ What we found (checked 2026-12-18):
 
 If the spike fails on point 2, we keep rmcp for transports and connections, but forward message bodies as raw JSON instead of rmcp's typed structs.
 
+**Still open:** the spike has not been run yet. Until it passes, point 2 (unknown fields surviving) is an unchecked risk, not a known fact.
+
 ## Options considered
 
 | Option | For | Against |
 | --- | --- | --- |
-| **rmcp, the official SDK (proposed)** | Tier 1; tracks the spec closely; passes the conformance tests; client, server and both transports in one crate; maintained by the MCP project | Three major versions in 2026; its typed structs may drop fields we don't know about (to test in the spike) |
+| **rmcp, the official SDK (chosen)** | Tier 1; tracks the spec closely; passes the conformance tests; client, server and both transports in one crate; maintained by the MCP project | Three major versions in 2026; its typed structs may drop fields we don't know about (to test in the spike) |
 | Our own protocol layer | Full control; can pass any message through untouched | Large and growing spec (two protocol versions, routing headers, multi-round-trip requests, subscriptions, auth); we'd have to pass the conformance tests ourselves; slows milestone 1 a lot |
 | `rust-mcp-sdk` (community) | Active; 2.x | Not official; smaller user base; may lag the spec |
 | `tower-mcp` (community) | Built on Tower, which fits middleware-style policy checks | Not official; still pre-1.0 |

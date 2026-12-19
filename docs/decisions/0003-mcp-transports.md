@@ -1,8 +1,8 @@
 # 0003. Which MCP transports Naka supports first
 
-- **Status:** Proposed
-- **Date:** 2026-12-18
-- **Deciders:** Roshan, Nikhil (to agree)
+- **Status:** Accepted
+- **Date:** 2026-12-19
+- **Deciders:** Roshan
 
 ## Context
 
@@ -23,7 +23,7 @@ Popular agents support both stdio and Streamable HTTP. For example, Codex config
 
 ## Decision
 
-**Proposed:** In milestone 1, support **stdio and Streamable HTTP on both sides**, speaking protocol **2026-07-28**, with fallback to **2025-11-25** for older peers. Do not support the deprecated HTTP+SSE transport.
+In milestone 1, support **stdio and Streamable HTTP on both sides**, speaking protocol **2026-07-28**, with fallback to **2025-11-25** for older peers. Do not support the deprecated HTTP+SSE transport.
 
 - **Agent side:** Streamable HTTP is the main mode: one Naka process on `127.0.0.1`, shared by every agent. A stdio mode exists for agents that can only start local servers.
 - **Server side:** Naka starts stdio servers as child processes, and connects to remote ones over Streamable HTTP.
@@ -32,7 +32,7 @@ Popular agents support both stdio and Streamable HTTP. For example, Codex config
 
 | Option | For | Against |
 | --- | --- | --- |
-| **Both transports, both sides (proposed)** | Works with every popular agent and server on day one; the SDK in [ADR 0004](0004-use-official-rust-mcp-sdk.md) already has all four pieces | More combinations to test |
+| **Both transports, both sides (chosen)** | Works with every popular agent and server on day one; the SDK in [ADR 0004](0004-use-official-rust-mcp-sdk.md) already has all four pieces | More combinations to test |
 | Streamable HTTP only | One code path; one shared process makes rate limits and the log simple | Most local MCP servers (GitHub, filesystem, many `npx` ones) are stdio only; some agents only launch stdio servers |
 | stdio only | Simplest; how most people start with MCP | Each agent starts its own Naka, so rate limits and the log are split across processes; no remote servers |
 | Also support HTTP+SSE | Reaches very old servers | Deprecated by the spec; extra code for a shrinking set of servers |

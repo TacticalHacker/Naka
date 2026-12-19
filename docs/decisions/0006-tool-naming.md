@@ -1,8 +1,8 @@
 # 0006. Name merged tools as `server__tool`
 
-- **Status:** Proposed
-- **Date:** 2026-12-18
-- **Deciders:** Roshan, Nikhil (to agree)
+- **Status:** Accepted
+- **Date:** 2026-12-19
+- **Deciders:** Roshan
 
 ## Context
 
@@ -15,8 +15,6 @@ What we found (checked 2026-12-18):
 - agentgateway, an open-source MCP gateway also written in Rust, prefixes tool names with the target name and an underscore (for example `time_get_current_time`), and forbids underscores in target names. By default it adds the prefix only when there is more than one server.
 
 ## Decision
-
-**Proposed:**
 
 1. Every server in the config has a short **server ID** that we choose, such as `github` or `jira-cloud`: lowercase letters, digits and hyphens only, no underscores, at most 20 characters.
 2. Agents see each tool as **`<server ID>__<tool name>`**, with a double underscore. For example, `github__search` and `jira-cloud__search`.
@@ -31,7 +29,7 @@ What we found (checked 2026-12-18):
 
 | Option | For | Against |
 | --- | --- | --- |
-| **`server__tool`, always prefixed (proposed)** | Readable; easy to tell where the prefix ends; works with Claude and OpenAI | Uses 2 more characters than a single `_` |
+| **`server__tool`, always prefixed (chosen)** | Readable; easy to tell where the prefix ends; works with Claude and OpenAI | Uses 2 more characters than a single `_` |
 | `server_tool` (single underscore) | Shorter; what agentgateway does | Hard to read when tool names already contain `_` (`my_server_get_user`); must ban `_` in server IDs |
 | `server.tool` or `server/tool` | Allowed by the spec; reads like a path | Rejected by the Claude and OpenAI APIs, so agents built on them would break |
 | Prefix only when names clash | Names stay short and unchanged | A tool's name changes when someone adds a server; breaks prompts, rules and logs |

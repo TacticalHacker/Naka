@@ -1,8 +1,8 @@
 # 0005. Use Tokio, axum and reqwest
 
-- **Status:** Proposed
-- **Date:** 2026-12-18
-- **Deciders:** Roshan, Nikhil (to agree)
+- **Status:** Accepted
+- **Date:** 2026-12-19
+- **Deciders:** Roshan
 
 ## Context
 
@@ -19,8 +19,6 @@ What we found (checked 2026-12-18):
 
 ## Decision
 
-**Proposed:**
-
 - **Tokio** as the async runtime, including `tokio::process` for stdio servers and Tokio timers for rate limits.
 - **axum** for every HTTP endpoint Naka serves: the MCP endpoint (rmcp's service mounted inside it), a health check, and later the replay page.
 - **reqwest** (with rustls, so no OpenSSL to install) for calls to remote MCP servers, through rmcp.
@@ -30,7 +28,7 @@ What we found (checked 2026-12-18):
 
 | Option | For | Against |
 | --- | --- | --- |
-| **Tokio + axum + reqwest (proposed)** | What rmcp already uses, so nothing to bridge; the most documented stack in Rust; Tower middleware fits checks like timeouts and limits | Large dependency tree; slower first build |
+| **Tokio + axum + reqwest (chosen)** | What rmcp already uses, so nothing to bridge; the most documented stack in Rust; Tower middleware fits checks like timeouts and limits | Large dependency tree; slower first build |
 | Tokio + raw hyper | Fewer layers; full control | More code for routing, the health check and the replay page, all of which axum gives us |
 | Tokio + actix-web | Fast and mature | Different style from rmcp's Tower-based service; two web models in one binary |
 | smol | Small and simple | rmcp doesn't run on it; no release since 2024-09 |

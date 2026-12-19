@@ -26,7 +26,7 @@ Update this table whenever a milestone starts or finishes.
 
 - [x] README, vision, roadmap and docs layout
 - [ ] Agree the first decision records ([Rust](decisions/0001-build-in-rust.md), [WASM plugins](decisions/0002-policy-rules-as-wasm-plugins.md))
-- [ ] Answer the open questions in [architecture/overview.md](architecture/overview.md#open-questions) that block milestone 1
+- [x] Answer the open questions in [architecture/overview.md](architecture/overview.md#open-questions) that block milestone 1
 - [ ] Choose a licence
 
 ## 1. Proxy and logging (weeks 1-2)
