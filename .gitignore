@@ -1,0 +1,15 @@
+# Rust build output (like dist/ or node_modules/)
+/target/
+
+# Leftover files from rustfmt
+**/*.rs.bk
+
+# Environment and secrets: Naka reads secrets from env vars, never commit them
+.env
+.env.*
+!.env.example
+
+# Editors and OS
+.vscode/
+.idea/
+.DS_Store
