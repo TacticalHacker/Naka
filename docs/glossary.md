@@ -22,7 +22,8 @@ Words we use across Naka's code and docs. Use these terms consistently; add new 
 | **Rate limit** | A cap on how many calls an agent may make to a tool in a time window. |
 | **Replay** | Stepping through an agent's past session, call by call, from the audit log. |
 | **Secret injection** | Naka adding credentials to an upstream request, so the agent never holds them. |
-| **Session** | One connection from an agent to Naka, from start to end. The unit shown in replay. |
+| **Server ID** | The short name we give each upstream server in the config, such as `github`. Agents see its tools as `<server ID>__<tool>`. See [ADR 0006](decisions/0006-tool-naming.md). |
+| **Session** | One stretch of an agent's work through Naka: the tool calls it makes from start to end. The unit shown in replay. This is Naka's own grouping, not an MCP connection: since protocol 2026-07-28, MCP has no sessions (see [ADR 0003](decisions/0003-mcp-transports.md)). How Naka will group calls into sessions is not decided yet. |
 | **Tool** | One action an MCP server offers, such as `create_issue` or `run_query`. |
 | **Tool call** | One request from an agent to run a tool with given inputs. |
 | **Transport** | How MCP messages travel, for example stdio (a local process) or Streamable HTTP. |
