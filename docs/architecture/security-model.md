@@ -20,6 +20,7 @@
 | Runaway agent | A loop calls a paid API 4,000 times | Per-agent, per-tool rate limits |
 | "Who did this?" | A file deleted at 2 AM, nobody knows how | Audit log with agent, tool, inputs, result |
 | A buggy or malicious rule plugin | A plugin hangs or tries to read files | WASM sandbox with no file or network access by default, time and memory limits, deny on failure |
+| A buggy or hostile MCP server | A file server allowed one folder reads others, or sends data to the internet | Optional sandbox per server, limiting its folders and network ([ADR 0009](../decisions/0009-scope-and-sandbox.md), proposed) |
 | Sensitive data sent to the model | A tool result contains card numbers | Plugins that mask results (later milestone) |
 
 ## What Naka does not protect against
@@ -29,7 +30,7 @@ Being clear about these avoids false confidence:
 - **Agents that bypass Naka.** If an agent has another route to a server, or its own tokens, Naka can't see or stop those calls. Naka only helps when it is the only path. For example, Claude Code's built-in file reading and shell tools never go through Naka.
 - **Allowed but harmful actions.** If a tool is allowed, Naka can't judge whether a particular use of it is wise, beyond the rules you write.
 - **A compromised Naka host.** Anyone with control of the machine running Naka can read its secrets and change its rules.
-- **Bad upstream servers.** Naka doesn't make an untrustworthy MCP server safe. It can only limit what agents send to it and log what comes back.
+- **Bad upstream servers.** Naka doesn't make an untrustworthy MCP server safe. It can limit what agents send to it and log what comes back. The planned sandbox will also limit what the server itself can reach, but only for servers that use it.
 - **The model's own reasoning.** Naka looks at tool calls, not at what the model says in chat.
 
 ## What the code does today
