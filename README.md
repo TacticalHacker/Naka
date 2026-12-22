@@ -153,4 +153,11 @@ Naka is a [Tactical Hacker](https://tacticalhacker.github.io/) project by [Rosha
 
 ## Licence
 
-Not chosen yet.
+Naka is licensed under either of
+
+- [Apache License, Version 2.0](LICENSE-APACHE)
+- [MIT License](LICENSE-MIT)
+
+at your option. This is the same choice most Rust projects offer.
+
+Unless you say otherwise, any contribution you submit for inclusion in Naka is licensed the same way, under both, with no extra terms or conditions.
