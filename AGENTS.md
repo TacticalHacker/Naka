@@ -30,6 +30,7 @@ Claude Code users get the same approach from the `rust-learning` skill in `.clau
 | Path | Contents |
 | --- | --- |
 | `README.md` | Human-facing overview. A summary, not the source of truth. |
+| `LICENSE-MIT`, `LICENSE-APACHE` | Naka is MIT OR Apache-2.0, at the user's option. Set once in the root `Cargo.toml` under `[workspace.package]`. |
 | `AGENTS.md` | This file. |
 | `CLAUDE.md` | Points Claude Code to this file. |
 | `.claude/skills/rust-learning/` | Claude Code skill that applies the Learning mode section above. |

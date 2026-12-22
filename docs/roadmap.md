@@ -10,7 +10,7 @@ The milestones and their goals come from the original plan. The task lists and "
 
 | Milestone | Weeks | State |
 | --- | --- | --- |
-| 0. Docs and design | Now | Mostly done: licence and ADR 0002 still open |
+| 0. Docs and design | Now | Mostly done: ADR 0002 still open |
 | 1. Proxy and logging | 1-2 | In progress: works in front of one server |
 | 2. Allow-lists and secrets | 3-4 | Started early: allow-list and path rules for one agent |
 | 3. WASM rule plugins | 5-6 | Not started |
@@ -30,7 +30,7 @@ Update this table whenever a milestone starts or finishes.
 - [ ] Agree the first decision records. [Rust](decisions/0001-build-in-rust.md) is accepted; [WASM plugins](decisions/0002-policy-rules-as-wasm-plugins.md) is still proposed, to agree with Nikhil.
 - [x] Decide who runs Naka: self-hosted only ([ADR 0008](decisions/0008-self-hosted-only.md))
 - [x] Answer the open questions in [architecture/overview.md](architecture/overview.md#open-questions) that block milestone 1
-- [ ] Choose a licence
+- [x] Choose a licence: MIT OR Apache-2.0 ([LICENSE-MIT](../LICENSE-MIT), [LICENSE-APACHE](../LICENSE-APACHE))
 
 ## 1. Proxy and logging (weeks 1-2)
 

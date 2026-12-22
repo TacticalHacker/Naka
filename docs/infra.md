@@ -21,7 +21,7 @@ The first three can come from one tool, **cargo-dist**: it builds the programs f
 
 ## Before the first release
 
-- [ ] **Licence.** Nobody can safely use or publish code without one. MIT or Apache-2.0 are the usual choices for a tool like this. Still open between Roshan and Nikhil.
+- [x] **Licence.** MIT OR Apache-2.0, the usual choice for Rust projects ([LICENSE-MIT](../LICENSE-MIT), [LICENSE-APACHE](../LICENSE-APACHE)).
 - [x] **CI.** Every pull request is built, tested, linted and format-checked, so releases come from tested code. This exists: [.github/workflows/ci.yml](../.github/workflows/ci.yml).
 - [ ] **Milestone 1 finished.** Several servers behind one Naka, so it's worth installing.
 - [ ] **Launch.** A five-minute quick start tested by someone new, a launch post and the Tactical Hacker video (milestone 4 in the [roadmap](roadmap.md)).
