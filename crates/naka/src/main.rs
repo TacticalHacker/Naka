@@ -5,15 +5,16 @@
 //! Usage:
 //!
 //! ```text
-//! naka <config file> <server command> [server args...]   run the proxy
-//! naka replay [log file]                                  show the replay page
+//! naka <config file>        run the proxy, starting the servers in the file
+//! naka replay [log file]    show the replay page
 //! ```
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use naka_core::config::Config;
-use naka_core::{proxy, replay};
+use naka_core::proxy::Proxy;
+use naka_core::replay;
 
 /// Where every message is logged. A fixed path is fine for now; it moves
 /// into the config with the audit log work later in milestone 1.
@@ -28,8 +29,8 @@ const AGENT: &str = "claude";
 const REPLAY_PORT: u16 = 7878;
 
 const USAGE: &str = "usage:
-  naka <config file> <server command> [server args...]   run the proxy
-  naka replay [log file]                                  show the replay page";
+  naka <config file>        run the proxy, starting the servers in the file
+  naka replay [log file]    show the replay page";
 
 // `#[tokio::main]` sets up Tokio's async runtime and runs `main` inside it.
 // Node has its event loop built in; Rust leaves the choice of runtime to
@@ -61,15 +62,18 @@ async fn main() -> ExitCode {
         };
     }
 
-    // Everything after the config path is the command that starts the server.
-    let Some((config_path, server_command)) = args.split_first() else {
+    let [config_path] = args.as_slice() else {
+        // Before this version, the server's command came after the config
+        // path. Say where it lives now, instead of a bare usage message.
+        if args.len() > 1 {
+            eprintln!(
+                "naka: servers are now listed in the config file, as [servers.<id>] tables.\n\
+                 See naka.example.toml, then run: naka <config file>"
+            );
+        }
         eprintln!("{USAGE}");
         return ExitCode::from(2);
     };
-    if server_command.is_empty() {
-        eprintln!("{USAGE}");
-        return ExitCode::from(2);
-    }
 
     // Check the whole config before starting anything, and refuse to run
     // with a clear message if it's wrong (ADR 0007). `eprintln!` writes to
@@ -82,15 +86,13 @@ async fn main() -> ExitCode {
         }
     };
 
-    match proxy::run(
-        server_command,
-        &config.agents,
+    let proxy = Proxy::new(
+        config,
         AGENT,
-        Path::new(config_path),
-        Path::new(LOG_PATH),
-    )
-    .await
-    {
+        PathBuf::from(config_path),
+        PathBuf::from(LOG_PATH),
+    );
+    match proxy.run().await {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("naka: {e}");

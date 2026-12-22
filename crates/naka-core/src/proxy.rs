@@ -1,190 +1,276 @@
-//! Runs Naka as a stdio proxy in front of one MCP server.
+//! Runs Naka as a stdio proxy in front of every server in naka.toml.
 //!
 //! ```text
-//! agent (e.g. Claude Code)  <-- stdin/stdout -->  Naka  <-- pipes -->  MCP server
+//!                                              ┌─ pipes ─> server "files"
+//! agent (e.g. Claude Code) <─ stdin/stdout ─> Naka
+//!                                              └─ pipes ─> server "memory"
 //! ```
 //!
-//! The agent starts Naka as if it were the MCP server. Naka then starts the
-//! real server itself and sits on both pipes. Each message is one line of
-//! JSON. Lines from the agent go through `gate::judge` first; lines from the
-//! server go straight back.
+//! The agent starts Naka as if it were one MCP server. Naka starts every
+//! server listed in naka.toml, then passes messages between them. What to do
+//! with each message is decided in `gateway.rs`; this file only moves bytes.
 //!
-//! This is the spike from `crates/naka/src/main.rs`, moved here so the binary
-//! stays thin. The rules now come from the config file instead of the code.
+//! ## One loop owns everything
+//!
+//! Messages arrive from several places at once: the agent, and each server.
+//! Each source gets a small reader task that turns lines into [`Event`]s and
+//! sends them down one channel. A single loop reads that channel and is the
+//! only code that touches stdout, the server pipes, the log and the gateway.
+//!
+//! In Java you'd likely share these between threads and guard them with
+//! locks. Here nothing is shared: one owner, everyone else sends it messages
+//! (the "actor" style). No locks, so no lock bugs, and the borrow checker
+//! can see that nothing else touches the gateway.
 
-use std::path::Path;
-use std::process::Stdio;
+use std::collections::BTreeMap;
+use std::path::PathBuf;
 use std::time::Duration;
 
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio::process::Command;
+use serde_json::json;
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Stdout};
+use tokio::process::{Child, ChildStdin};
 use tokio::sync::mpsc;
+use tokio::time::Instant;
 
-use crate::gate::{Verdict, judge};
-use crate::message_log::{Details, Direction, LogWriter, now_ms};
-use crate::policy::AgentRule;
+use crate::config::Config;
+use crate::gateway::{Gateway, Step};
+use crate::message_log::{LogWriter, now_ms};
+use crate::router::ToolTable;
+use crate::upstream::Upstream;
 
-/// Starts `server_command` (program first, then its arguments) and passes
-/// messages between it and this process's stdin/stdout until the agent
-/// hangs up.
+/// How long servers get to finish and exit after the agent hangs up.
+const SHUTDOWN_GRACE: Duration = Duration::from_secs(5);
+
+/// Something that happened, sent to the main loop by a reader task.
 ///
-/// Every message is also written to the file at `log_path`, one JSON line
-/// each (see `message_log.rs`), so `naka replay` can show it later.
-///
-/// **Never print to stdout anywhere in Naka.** Stdout is the MCP channel back
-/// to the agent, so a stray `println!` would arrive as a broken message. Use
-/// the log file, or `eprintln!` (stderr), for anything meant for humans.
-pub async fn run(
-    server_command: &[String],
-    rules: &[AgentRule],
-    agent: &str,
-    config_path: &Path,
-    log_path: &Path,
-) -> std::io::Result<()> {
-    // `split_first` gives back `Some((first, rest))`, or None for an empty
-    // slice. Turning that None into an io::Error lets `?` handle it like any
-    // other failure, instead of crashing with `expect`.
-    let (program, args) = server_command.split_first().ok_or_else(|| {
-        std::io::Error::new(std::io::ErrorKind::InvalidInput, "no server command given")
-    })?;
+/// The loop `match`es on these, and the compiler checks every case is
+/// handled: add a new kind of event and every `match` that misses it stops
+/// compiling, which is how Rust stops you forgetting one.
+enum Event {
+    FromAgent(String),
+    AgentClosed,
+    FromServer { server: String, line: String },
+    ServerClosed { server: String },
+}
 
-    let mut server = Command::new(program)
-        .args(args)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        // The server's stderr goes to Naka's stderr, so its error messages
-        // still reach the agent's logs.
-        .stderr(Stdio::inherit())
-        // If Naka stops, stop the server too, instead of leaving it running.
-        .kill_on_drop(true)
-        .spawn()?;
-    let mut to_server = server.stdin.take().expect("stdin was piped above");
-    let from_server = server.stdout.take().expect("stdout was piped above");
+/// Naka in proxy mode. Build it with [`Proxy::new`], then [`Proxy::run`].
+pub struct Proxy {
+    config: Config,
+    agent: String,
+    config_path: PathBuf,
+    log_path: PathBuf,
+}
 
-    // One task owns stdout; everyone else sends it lines through this
-    // channel. Two tasks writing to stdout directly could mix their bytes
-    // together mid-line.
-    let (to_client, mut client_rx) = mpsc::unbounded_channel::<String>();
-    // `tokio::spawn` is like starting a Promise you don't await yet: the
-    // task runs in the background, and the handle it returns lets us await
-    // it later, when we shut down.
-    let stdout_task = tokio::spawn(async move {
-        let mut stdout = tokio::io::stdout();
-        while let Some(line) = client_rx.recv().await {
-            // If the agent has gone away, writes fail. Stop quietly rather
-            // than crash: there's nobody left to tell.
-            if stdout
-                .write_all(format!("{line}\n").as_bytes())
-                .await
-                .is_err()
-                || stdout.flush().await.is_err()
-            {
-                break;
-            }
+impl Proxy {
+    pub fn new(config: Config, agent: &str, config_path: PathBuf, log_path: PathBuf) -> Proxy {
+        Proxy {
+            config,
+            agent: agent.to_string(),
+            config_path,
+            log_path,
         }
-    });
+    }
 
-    // Server -> agent. Server lines aren't checked yet; hiding denied tools
-    // from `tools/list` is a later step.
-    let server_to_client = to_client.clone();
-    // Every line this run writes carries the same session number: the time
-    // it started.
-    let session = now_ms();
-    let mut server_log = LogWriter::open(log_path, session).await?;
-    // First line of the run: who Naka checks calls as, with which config,
-    // in front of which server. The replay page shows this as the header.
-    server_log
-        .write_start(agent, config_path, server_command)
-        .await?;
-    let server_task = tokio::spawn(async move {
-        let mut lines = BufReader::new(from_server).lines();
-        while let Ok(Some(line)) = lines.next_line().await {
-            // A failed log write shouldn't cut the agent off, so `let _ =`
-            // says "I know this returns a Result and I'm choosing to ignore it".
-            let _ = server_log
-                .write(Direction::ServerToAgent, &line, Details::default())
-                .await;
-            if server_to_client.send(line).is_err() {
-                break;
-            }
-        }
-    });
-
-    // Agent -> server, judging every line on the way.
-    let mut client_log = LogWriter::open(log_path, session).await?;
-    let mut lines = BufReader::new(tokio::io::stdin()).lines();
-    while let Some(line) = lines.next_line().await? {
-        // Real clients don't send empty lines, but stray newlines happen.
-        // There's nothing in them to forward or refuse, so skip them.
-        if line.trim().is_empty() {
-            continue;
-        }
-        match judge(&line, rules, agent) {
-            Verdict::Forward { rule } => {
-                // `as_deref` turns Option<String> into Option<&str>: a
-                // borrowed view of the text inside, if there is any.
-                let details = Details {
-                    rule: rule.as_deref(),
-                    ..Details::default()
-                };
-                client_log
-                    .write(Direction::AgentToServer, &line, details)
-                    .await?;
-                to_server.write_all(format!("{line}\n").as_bytes()).await?;
-                to_server.flush().await?;
-            }
-            Verdict::Reply {
-                reply,
-                reason,
-                outcome,
-                rule,
-            } => {
-                // Two entries: what the agent sent (and why it stopped), then
-                // what Naka answered in the server's place.
-                // `..Details::default()` fills in the fields not named, like
-                // `{ ...defaults, outcome }` in JS; here every field is named.
-                let details = Details {
-                    outcome: Some(outcome),
-                    reason: Some(&reason),
-                    rule: rule.as_deref(),
-                };
-                client_log.write(Direction::Blocked, &line, details).await?;
-                client_log
-                    .write(Direction::NakaToAgent, &reply, Details::default())
-                    .await?;
-                // The stdout task only stops if the agent has gone; then
-                // there's no one to reply to, so ending here is right.
-                if to_client.send(reply).is_err() {
-                    break;
+    /// Starts every server, then passes messages until the agent hangs up.
+    ///
+    /// Every message is also written to the log file, one JSON line each
+    /// (see `message_log.rs`), so `naka replay` can show it later.
+    ///
+    /// **Never print to stdout anywhere in Naka.** Stdout is the MCP channel
+    /// back to the agent, so a stray `println!` would arrive as a broken
+    /// message. Use the log file, or `eprintln!` (stderr), for people.
+    pub async fn run(self) -> std::io::Result<()> {
+        // Start every server, one after the other, in server ID order. If
+        // any fails, Naka refuses to start: better a clear error now than an
+        // agent that's quietly missing tools.
+        let mut upstreams = Vec::new();
+        for (id, server_config) in &self.config.servers {
+            eprintln!(
+                "[naka] starting server [{id}]: [{}]",
+                server_config.command_line().join(" ")
+            );
+            match Upstream::start(id, server_config).await {
+                Ok(upstream) => {
+                    eprintln!(
+                        "[naka] server [{id}] ready: [{}], [{}] tools in [{:.2}]s",
+                        upstream.info.as_deref().unwrap_or("no name given"),
+                        upstream.tools.len(),
+                        upstream.took.as_secs_f64()
+                    );
+                    upstreams.push(upstream);
+                }
+                Err(problem) => {
+                    return Err(std::io::Error::other(format!("server [{id}] {problem}")));
                 }
             }
         }
-    }
 
-    // The agent closed stdin, so it's finished. Shut down in order, the way
-    // the MCP spec asks for stdio: close the server's stdin, give it a
-    // moment to send its last replies and exit, then let the stdout task
-    // write out whatever is left.
-    //
-    // `drop` ends a value's life right now instead of at the end of the
-    // function. Dropping the pipe closes it, which is how the server learns
-    // there's no more input. (Java would call `close()`; in Rust, closing is
-    // what happens when the owner goes away.)
-    drop(to_server);
-    // Wait up to 5 seconds for the server to finish. `&mut server_task`
-    // lends the handle to `timeout` instead of giving it away, so we can
-    // still use it below if time runs out.
-    let mut server_task = server_task;
-    let waited = tokio::time::timeout(Duration::from_secs(5), &mut server_task).await;
-    if waited.is_err() {
-        // Still running after 5 seconds: stop it. That closes its stdout,
-        // which ends the server task's read loop, so this await is quick.
-        let _ = server.kill().await;
-        let _ = server_task.await;
+        // One tool list from every server. A clash or a name that's too long
+        // stops Naka here (ADR 0006).
+        let mut tools = ToolTable::new();
+        let mut summaries = Vec::new();
+        for upstream in &upstreams {
+            tools
+                .add_server(&upstream.id, &upstream.tools)
+                .map_err(std::io::Error::other)?;
+            summaries.push(json!({
+                "id": upstream.id,
+                "command": upstream.command.join(" "),
+                "server": upstream.info,
+                "tools": upstream.tools.len(),
+            }));
+        }
+        eprintln!(
+            "[naka] ready: [{}] servers, [{}] tools, agent [{}], log [{}]",
+            upstreams.len(),
+            tools.listing().len(),
+            self.agent,
+            self.log_path.display()
+        );
+
+        let mut log = LogWriter::open(&self.log_path, now_ms()).await?;
+        log.write_start(&self.agent, &self.config_path, &summaries)
+            .await?;
+
+        // One channel for every event. `unbounded` means senders never wait;
+        // fine here, since the loop keeps up with a handful of pipes.
+        let (events, mut inbox) = mpsc::unbounded_channel::<Event>();
+
+        // A reader task per server. Each keeps the server's stdout; the loop
+        // keeps its stdin (to write calls) and its process handle.
+        let mut stdins: BTreeMap<String, ChildStdin> = BTreeMap::new();
+        let mut children: Vec<(String, Child)> = Vec::new();
+        for upstream in upstreams {
+            // `upstream` is moved apart here: its fields go to three new
+            // owners. Rust lets you take a struct to pieces like this as
+            // long as each piece ends up with exactly one owner.
+            let id = upstream.id;
+            let mut lines = upstream.lines;
+            stdins.insert(id.clone(), upstream.stdin);
+            children.push((id.clone(), upstream.child));
+
+            // `events.clone()` gives this task its own sender. The `move`
+            // in `async move` hands `lines`, `id` and that sender to the
+            // task, which then owns them.
+            let events = events.clone();
+            tokio::spawn(async move {
+                while let Ok(Some(line)) = lines.next_line().await {
+                    let event = Event::FromServer {
+                        server: id.clone(),
+                        line,
+                    };
+                    if events.send(event).is_err() {
+                        return;
+                    }
+                }
+                let _ = events.send(Event::ServerClosed { server: id });
+            });
+        }
+
+        // The reader task for the agent.
+        let agent_events = events.clone();
+        tokio::spawn(async move {
+            let mut lines = BufReader::new(tokio::io::stdin()).lines();
+            while let Ok(Some(line)) = lines.next_line().await {
+                if agent_events.send(Event::FromAgent(line)).is_err() {
+                    return;
+                }
+            }
+            let _ = agent_events.send(Event::AgentClosed);
+        });
+        // The loop's own sender: dropping it means the channel closes once
+        // every reader task has finished.
+        drop(events);
+
+        let mut gateway = Gateway::new(tools, self.config.agents, &self.agent);
+        let mut stdout = tokio::io::stdout();
+        let mut running = children.len();
+        // Set once the agent hangs up: how long servers have left to finish.
+        let mut deadline: Option<Instant> = None;
+
+        loop {
+            // Wait for the next event, or for the deadline if there is one.
+            let next = match deadline {
+                None => inbox.recv().await,
+                Some(deadline) => match tokio::time::timeout_at(deadline, inbox.recv()).await {
+                    Ok(next) => next,
+                    Err(_) => break,
+                },
+            };
+            let Some(event) = next else {
+                break;
+            };
+
+            let steps = match event {
+                Event::FromAgent(line) => gateway.from_agent(&line),
+                Event::FromServer { server, line } => gateway.from_server(&server, &line),
+                Event::ServerClosed { server } => {
+                    running -= 1;
+                    eprintln!("[naka] server [{server}] stopped");
+                    gateway.server_closed(&server)
+                }
+                Event::AgentClosed => {
+                    // The agent is finished. Close every server's stdin,
+                    // which is how the MCP spec asks a stdio server to stop,
+                    // and give them a moment to send last answers and exit.
+                    // `clear` drops every pipe in the map, closing them.
+                    stdins.clear();
+                    deadline = Some(Instant::now() + SHUTDOWN_GRACE);
+                    Vec::new()
+                }
+            };
+
+            for step in steps {
+                match step {
+                    Step::ToAgent(line) => write_line(&mut stdout, &line).await,
+                    Step::ToServer { server, line } => {
+                        // `get_mut` borrows the pipe out of the map so we can
+                        // write to it. None if it's already closed.
+                        if let Some(stdin) = stdins.get_mut(&server)
+                            && stdin
+                                .write_all(format!("{line}\n").as_bytes())
+                                .await
+                                .is_ok()
+                        {
+                            let _ = stdin.flush().await;
+                        }
+                    }
+                    Step::Log(record) => {
+                        // A failed log write shouldn't cut the agent off.
+                        if let Err(e) = log.write(&record).await {
+                            eprintln!(
+                                "[naka] could not write log [{}]: [{e}]",
+                                self.log_path.display()
+                            );
+                        }
+                    }
+                }
+            }
+
+            if deadline.is_some() && running == 0 {
+                break;
+            }
+        }
+
+        // Any server still running after the grace period is stopped.
+        for (id, mut child) in children {
+            if let Ok(None) = child.try_wait() {
+                eprintln!("[naka] server [{id}] did not stop in time, killing it");
+                let _ = child.kill().await;
+            }
+        }
+        Ok(())
     }
-    // The stdout task ends once every sender is gone. The server task's
-    // sender went when that task ended; this drops the last one.
-    drop(to_client);
-    let _ = stdout_task.await;
-    Ok(())
+}
+
+/// Writes one line to the agent. If the agent has gone away the write
+/// fails; there's nobody left to tell, so we carry on quietly.
+async fn write_line(stdout: &mut Stdout, line: &str) {
+    if stdout
+        .write_all(format!("{line}\n").as_bytes())
+        .await
+        .is_ok()
+    {
+        let _ = stdout.flush().await;
+    }
 }

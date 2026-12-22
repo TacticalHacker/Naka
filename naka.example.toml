@@ -1,28 +1,59 @@
-# Example Naka config. Copy it to naka.toml and change the rules to suit you:
+# Example Naka config. Copy it to naka.toml and change it to suit you:
 #
 #   cp naka.example.toml naka.toml
 #
 # Every key is described in docs/reference/config.md. Unknown keys are an
 # error, so a typo stops Naka from starting instead of quietly doing nothing.
 
+# The MCP servers Naka starts and sits in front of, one [servers.<id>] table
+# each. The ID (here "files" and "memory") is your name for the server:
+# lowercase letters, digits and hyphens, up to 20 characters.
+#
+# Your agent sees every tool from every server in one list, each named
+# <id>__<tool>, such as files__read_text_file.
+
+# Reads and writes files, only inside the folders listed after the package.
+[servers.files]
+command = "npx"
+args = ["-y", "@modelcontextprotocol/server-filesystem", "~/Documents"]
+
+# A small knowledge graph the agent can save notes in and read back.
+[servers.memory]
+command = "npx"
+args = ["-y", "@modelcontextprotocol/server-memory"]
+
 # One [[agents]] block per agent. Until agents get their own keys
 # (milestone 2), Naka checks every call as the agent named "claude".
+#
+# Rules name tools as <server ID>/<tool>, such as files/read_text_file.
 [[agents]]
 agent = "claude"
 
 # Tools this agent may call. Anything not listed is refused.
-allowed_tools = ["list_allowed_directories", "list_directory", "read_text_file"]
+allowed_tools = [
+    "files/list_allowed_directories",
+    "files/list_directory",
+    "files/read_text_file",
+    "memory/read_graph",
+    "memory/search_nodes",
+    "memory/open_nodes",
+]
 
 # Optional. Tools that need a human's OK. For now Naka refuses these with a
 # "holding this call" message; real approvals come in a later milestone.
-needs_approval = ["write_file", "edit_file"]
+needs_approval = [
+    "files/write_file",
+    "files/edit_file",
+    "memory/create_entities",
+    "memory/add_observations",
+]
 
 # Optional. Extra checks on the paths inside calls to allowed tools.
 # [[agents.path_rules]] belongs to the [[agents]] block just above it.
 # Here: listing and reading only inside Documents/Workspace, and never
 # secrets such as .env files or private keys, wherever they sit.
 [[agents.path_rules]]
-tools = ["list_directory", "read_text_file"]
+tools = ["files/list_directory", "files/read_text_file"]
 arguments = ["path"]
 allow_under = ["~/Documents/Workspace"]
 deny_names = [".env", ".env.*", "*.pem", "*.key", ".ssh", ".aws"]

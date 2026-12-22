@@ -11,14 +11,14 @@ The milestones and their goals come from the original plan. The task lists and "
 | Milestone | Weeks | State |
 | --- | --- | --- |
 | 0. Docs and design | Now | Mostly done: ADR 0002 still open |
-| 1. Proxy and logging | 1-2 | In progress: works in front of one server |
+| 1. Proxy and logging | 1-2 | Mostly done: several servers over stdio; HTTP and the audit log entry left |
 | 2. Allow-lists, approvals and secrets | 3-4 | Started early: allow-list and path rules for one agent |
 | 3. Sandbox and WASM rule plugins | 5-6 | Not started |
 | 4. Replay page and launch | 7-8 | Started early: local replay page |
 
 How Naka will be shipped, and why it's self-hosted, is in [infra.md](infra.md).
 
-**Order of work** (proposed in [ADR 0009](decisions/0009-scope-and-sandbox.md), until Nikhil has reviewed it): several servers behind one Naka, then approvals, then the sandbox, then WASM rule plugins.
+**Order of work** (proposed in [ADR 0009](decisions/0009-scope-and-sandbox.md), until Nikhil has reviewed it): several servers behind one Naka (done), then approvals, then the sandbox, then WASM rule plugins.
 
 Update this table whenever a milestone starts or finishes.
 
@@ -41,11 +41,11 @@ Update this table whenever a milestone starts or finishes.
 Proposed tasks:
 
 - [x] Cargo workspace, CI (build, test, lint, format). CI runs on every pull request ([.github/workflows/ci.yml](../.github/workflows/ci.yml)).
-- [ ] Accept connections from an MCP client. Works over stdio, in front of one server; Streamable HTTP later.
-- [ ] Connect to several upstream MCP servers from a config file
-- [ ] Merge their tool lists into one, with names that can't clash
-- [ ] Forward each tool call to the right server and return the result
-- [ ] Write one log entry per call: time, agent, server, tool, inputs, result, duration. Every message is logged as a JSON line with its time; `naka replay` pairs calls with results and shows the duration. Agent and server IDs come with identities and several servers.
+- [ ] Accept connections from an MCP client. Works over stdio; Streamable HTTP later.
+- [x] Connect to several upstream MCP servers from a config file (`[servers.<id>]` in `naka.toml`)
+- [x] Merge their tool lists into one, with names that can't clash (`<server ID>__<tool>`, [ADR 0006](decisions/0006-tool-naming.md))
+- [x] Forward each tool call to the right server and return the result
+- [ ] Write one log entry per call: time, agent, server, tool, inputs, result, duration. Every message is logged as a JSON line with its time, server and tool; `naka replay` pairs calls with results and shows the duration. Agent IDs come with identities.
 
 **Done when:** Claude can use tools from two different MCP servers through one Naka address, and every call shows up in the log.
 
@@ -57,7 +57,7 @@ Proposed tasks:
 
 - [ ] **Approvals (next after several servers):** a `needs_approval` call waits for a person to say yes or no, instead of being refused. The replay page shows who approved it. How the person answers (the replay page, the terminal, Slack later) is still to decide.
 - [ ] Agent identity (for example, a key per agent)
-- [ ] Per-agent allow-list of servers and tools, deny by default. Works for tools, for one agent (`[[agents]]` in `naka.toml`); servers come with milestone 1.
+- [ ] Per-agent allow-list of servers and tools, deny by default. Works for one agent (`[[agents]]` in `naka.toml`), naming tools as `<server ID>/<tool>`.
 - [x] Path rules: limit file tools to folders and refuse names like `.env` (done early; see the [config reference](reference/config.md))
 - [ ] Secrets stored by Naka and added to upstream requests
 - [ ] Per-agent, per-tool rate limits

@@ -22,7 +22,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{Html, IntoResponse, Response};
 use axum::routing::get;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::gate::Outcome;
@@ -54,15 +54,35 @@ pub struct Session {
     pub agent: Option<String>,
     /// The config file Naka read its rules from.
     pub config: Option<String>,
-    /// The command Naka ran to start the MCP server.
+    /// The servers Naka started, from its start entry. Empty for logs
+    /// written before Naka could run several servers.
+    pub servers: Vec<ServerSummary>,
+    /// Older logs only: the command Naka ran to start its one MCP server.
     pub server_command: Option<String>,
     /// The program on the agent side, from the MCP start-up handshake,
     /// such as `claude-code 2.1.0`.
     pub client: Option<String>,
-    /// The MCP server's own name for itself, from the same handshake, such
-    /// as `secure-filesystem-server 0.2.0`.
+    /// Older logs only: the one MCP server's own name for itself, from the
+    /// same handshake, such as `secure-filesystem-server 0.2.0`.
     pub server: Option<String>,
     pub events: Vec<Event>,
+}
+
+/// One server Naka started, as its start entry describes it.
+///
+/// This struct both reads (`Deserialize`, from the log) and writes
+/// (`Serialize`, to the page). `default` lets any field be missing.
+#[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ServerSummary {
+    /// The server ID from naka.toml, such as `files`.
+    pub id: String,
+    /// The command Naka ran to start it.
+    pub command: String,
+    /// The server's own name and version, if it gave one.
+    pub server: Option<String>,
+    /// How many tools it listed.
+    pub tools: usize,
 }
 
 /// One thing on the timeline.
@@ -80,6 +100,9 @@ pub enum Event {
     Message {
         at_ms: u64,
         direction: Direction,
+        /// Which server it went to or came from, if any.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        server: Option<String>,
         #[serde(skip_serializing_if = "Option::is_none")]
         outcome: Option<Outcome>,
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -104,6 +127,10 @@ pub enum Status {
 #[derive(Debug, Serialize)]
 pub struct Call {
     pub at_ms: u64,
+    /// Which server the tool belongs to, such as `files`. None when Naka
+    /// couldn't tell (an unknown tool) or for logs from before Naka knew.
+    pub server: Option<String>,
+    /// The tool's own name on that server, such as `read_text_file`.
     pub tool: String,
     pub arguments: Value,
     pub status: Status,
@@ -128,11 +155,8 @@ pub struct Call {
 pub fn build_replay(log_text: &str) -> Replay {
     let mut sessions: Vec<Session> = Vec::new();
     // Calls still waiting for their answer, in the session being built:
-    // request id -> where the call sits in that session's `events`.
-    //
-    // `HashMap` is Java's HashMap or a JS `Map`. The key is the id written
-    // out as JSON text, so the number 1 and the string "1" stay different,
-    // as JSON-RPC requires.
+    // pairing key (see `pair_key`) -> where the call sits in that session's
+    // `events`. `HashMap` is Java's HashMap or a JS `Map`.
     let mut waiting: HashMap<String, usize> = HashMap::new();
     let mut skipped_lines = 0;
 
@@ -179,19 +203,30 @@ pub fn build_replay(log_text: &str) -> Replay {
 /// and server's names from the MCP handshake.
 fn add_entry(session: &mut Session, waiting: &mut HashMap<String, usize>, entry: LogEntry) {
     let message = &entry.message;
-    let id_key = message["id"].to_string();
+    let key = pair_key(&entry);
 
     // `name_and_version` returns an Option; `or` keeps what we already had
     // if this message doesn't carry the name. Like `a ?? b` in TS, but
     // reading right to left: new value if there is one, else the old.
     session.client = name_and_version(&message["params"]["clientInfo"]).or(session.client.take());
-    session.server = name_and_version(&message["result"]["serverInfo"]).or(session.server.take());
+    // Only an answer straight from a server names that server. (Since Naka
+    // runs several servers, it answers the agent's handshake itself, as
+    // "naka", and each server's name is in the start entry instead.)
+    if entry.direction == Direction::ServerToAgent {
+        session.server =
+            name_and_version(&message["result"]["serverInfo"]).or(session.server.take());
+    }
 
     let events = &mut session.events;
     match entry.direction {
         Direction::SessionStart => {
             session.agent = message["agent"].as_str().map(str::to_string);
             session.config = message["config"].as_str().map(str::to_string);
+            // `from_value` reads JSON we already parsed into a struct, the
+            // same way `from_str` reads text. A missing or odd list just
+            // gives an empty one.
+            session.servers =
+                serde_json::from_value(message["servers"].clone()).unwrap_or_default();
             // The command is a JSON list; join it back into one line.
             session.server_command = message["server_command"].as_array().map(|parts| {
                 parts
@@ -209,14 +244,20 @@ fn add_entry(session: &mut Session, waiting: &mut HashMap<String, usize>, entry:
                 (_, Some(Outcome::Invalid)) => Status::Invalid,
                 _ => Status::Denied,
             };
-            waiting.insert(id_key, events.len());
-            events.push(Event::Call(Call {
-                at_ms: entry.at_ms,
-                // `unwrap_or` gives a fallback when the name is missing.
-                tool: message["params"]["name"]
+            waiting.insert(key, events.len());
+            // The tool's own name, if Naka logged it; otherwise the name the
+            // agent used. `unwrap_or` gives a fallback when both are missing.
+            let tool = match &entry.tool {
+                Some(tool) => tool.clone(),
+                None => message["params"]["name"]
                     .as_str()
                     .unwrap_or("(no name)")
                     .to_string(),
+            };
+            events.push(Event::Call(Call {
+                at_ms: entry.at_ms,
+                server: entry.server.clone(),
+                tool,
                 arguments: message["params"]["arguments"].clone(),
                 status,
                 reason: entry.reason.clone(),
@@ -235,7 +276,7 @@ fn add_entry(session: &mut Session, waiting: &mut HashMap<String, usize>, entry:
             // `&&` between two `if let`s (a "let chain") means: only if both
             // patterns match. The second one checks the slot really holds
             // a Call, without an `unwrap` that could crash.
-            if let Some(index) = waiting.remove(&id_key)
+            if let Some(index) = waiting.remove(&key)
                 && let Some(Event::Call(call)) = events.get_mut(index)
             {
                 // Only the server can send a *server* error. Naka's own
@@ -250,6 +291,21 @@ fn add_entry(session: &mut Session, waiting: &mut HashMap<String, usize>, entry:
             events.push(plain_message(entry));
         }
         _ => events.push(plain_message(entry)),
+    }
+}
+
+/// What pairs a call with its answer.
+///
+/// A call Naka forwarded carries Naka's own call number, and so does its
+/// answer. That's the reliable way to pair them: two servers can't mix up
+/// Naka's numbers, while the agent may reuse its ids. Calls Naka answered
+/// itself, and logs from before call numbers, pair by the message id
+/// instead, written out as JSON so the number 1 and the string "1" stay
+/// different, as JSON-RPC requires.
+fn pair_key(entry: &LogEntry) -> String {
+    match entry.call_id {
+        Some(call_id) => format!("call {call_id}"),
+        None => format!("id {}", entry.message["id"]),
     }
 }
 
@@ -284,6 +340,7 @@ fn plain_message(entry: LogEntry) -> Event {
     Event::Message {
         at_ms: entry.at_ms,
         direction: entry.direction,
+        server: entry.server,
         outcome: entry.outcome,
         reason: entry.reason,
         message: entry.message,
@@ -502,6 +559,71 @@ mod tests {
         // Naka allowed it, but the server refused.
         assert_eq!(call.status, Status::Allowed);
         assert_eq!(call.server_error.as_deref(), Some("Access denied"));
+    }
+
+    #[test]
+    fn names_the_server_on_each_card() {
+        let log = [
+            line(
+                1,
+                1,
+                "session_start",
+                "",
+                r#"{"agent":"claude","servers":[{"id":"files","command":"npx fs","server":"fs 1.0","tools":14},{"id":"memory","command":"npx mem","server":null,"tools":9}]}"#,
+            ),
+            // The agent reuses id 1 for calls to two servers. Naka's call
+            // numbers keep the answers apart, even when they arrive in the
+            // other order.
+            line(
+                1,
+                2,
+                "agent_to_server",
+                r#","server":"files","tool":"read_text_file","call_id":1"#,
+                r#"{"id":1,"method":"tools/call","params":{"name":"files__read_text_file"}}"#,
+            ),
+            line(
+                1,
+                3,
+                "agent_to_server",
+                r#","server":"memory","tool":"read_graph","call_id":2"#,
+                r#"{"id":1,"method":"tools/call","params":{"name":"memory__read_graph"}}"#,
+            ),
+            line(
+                1,
+                4,
+                "server_to_agent",
+                r#","server":"memory","call_id":2"#,
+                r#"{"id":1,"result":{"content":[]}}"#,
+            ),
+            line(
+                1,
+                5,
+                "server_to_agent",
+                r#","server":"files","call_id":1"#,
+                r#"{"id":1,"result":{"content":[]}}"#,
+            ),
+        ]
+        .join("\n");
+
+        let replay = build_replay(&log);
+        let session = &replay.sessions[0];
+        assert_eq!(session.servers.len(), 2);
+        assert_eq!(session.servers[0].id, "files");
+        assert_eq!(session.servers[0].tools, 14);
+        assert_eq!(session.events.len(), 2);
+
+        let Event::Call(files) = &session.events[0] else {
+            panic!("expected a call");
+        };
+        assert_eq!(files.server.as_deref(), Some("files"));
+        assert_eq!(files.tool, "read_text_file");
+        assert_eq!(files.response_at_ms, Some(5));
+
+        let Event::Call(memory) = &session.events[1] else {
+            panic!("expected a call");
+        };
+        assert_eq!(memory.server.as_deref(), Some("memory"));
+        assert_eq!(memory.response_at_ms, Some(4));
     }
 
     #[test]

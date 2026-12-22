@@ -188,7 +188,11 @@ fn resolve(raw: &str) -> Option<PathBuf> {
 
 /// Replaces a leading `~` with the home folder. Takes `home` as an argument
 /// rather than reading it here, so tests can pass their own.
-fn expand_home(raw: &str, home: Option<&OsStr>) -> Option<PathBuf> {
+///
+/// `pub(crate)` makes it visible to the rest of naka-core (config.rs uses it
+/// for server arguments) but not outside the crate: like Java's
+/// package-private, but for the whole library.
+pub(crate) fn expand_home(raw: &str, home: Option<&OsStr>) -> Option<PathBuf> {
     // `PathBuf` is to `Path` what `String` is to `&str`: the owned version
     // you can change and keep, versus a borrowed view. `Path::new(raw)` just
     // views the text as a path; `to_path_buf()` makes an owned copy.
