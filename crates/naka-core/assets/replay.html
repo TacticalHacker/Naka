@@ -229,7 +229,8 @@ function callCard(call, session) {
   head.append(el("span", "took", call.response_at_ms !== null ? (call.response_at_ms - call.at_ms) + " ms" : "no answer"));
   summary.append(head, story(call, session));
   // Name the actual config file, such as "naka.toml", not its whole path.
-  const file = session.config ? session.config.split("/").pop() : "naka.toml";
+  // Split on both slashes, because a Windows path uses backslashes.
+  const file = session.config ? session.config.split(/[\\/]/).pop() : "naka.toml";
   summary.append(el("div", "rule", "Rule: " + (call.rule ? file + " › " + call.rule : "none checked (older log, or the call was invalid)")));
   card.append(summary);
 

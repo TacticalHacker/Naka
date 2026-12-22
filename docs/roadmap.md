@@ -41,6 +41,7 @@ Update this table whenever a milestone starts or finishes.
 Proposed tasks:
 
 - [x] Cargo workspace, CI (build, test, lint, format). CI runs on every pull request ([.github/workflows/ci.yml](../.github/workflows/ci.yml)).
+- [x] Build and run natively on Windows as well as macOS and Linux (see [contributing.md](contributing.md#windows)). CI checks Linux only.
 - [ ] Accept connections from an MCP client. Works over stdio; Streamable HTTP later.
 - [x] Connect to several upstream MCP servers from a config file (`[servers.<id>]` in `naka.toml`)
 - [x] Merge their tool lists into one, with names that can't clash (`<server ID>__<tool>`, [ADR 0006](decisions/0006-tool-naming.md))

@@ -42,10 +42,12 @@ You need the stable Rust toolchain ([rustup](https://rustup.rs/)). For the try-i
 
 | To | Run | You should see |
 | --- | --- | --- |
-| Build | `cargo build` | `Finished` and a program at `target/debug/naka` |
+| Build | `cargo build` | `Finished` and a program at `target/debug/naka` (`target\debug\naka.exe` on Windows) |
 | Test | `cargo test` | `test result: ok` for each crate |
 | Lint | `cargo clippy --all-targets -- -D warnings` | No warnings |
 | Format | `cargo fmt` (or `cargo fmt --check` to only look) | No output when nothing needs changing |
+
+The same commands work in Windows Command Prompt and PowerShell. CI only runs on Linux (see [Windows](#windows) below).
 
 Run all of these before you open a pull request. CI runs the same four on every pull request into `main`, and on `main` after each merge ([.github/workflows/ci.yml](../.github/workflows/ci.yml)). CI adds `--locked`, which fails if `Cargo.lock` doesn't match `Cargo.toml`, so commit `Cargo.lock` whenever you change dependencies. After each run, CI posts a summary as one comment on the pull request, edited on every push: each check's result, test counts per crate, and the names of any failed tests. The same summary is on the run's Summary page. Merge only when the CI check is green.
 
@@ -59,17 +61,46 @@ Run all of these before you open a pull request. CI runs the same four on every 
    claude mcp add naka -- "$PWD/target/debug/naka" "$PWD/naka.toml"
    ```
 
-4. In another terminal, watch every message pass: `tail -F /tmp/naka.log`. Each line is one JSON message; `"direction":"blocked"` marks calls Naka answered itself. Naka's own start-up lines (which servers started, how many tools) go to stderr, which Claude Code keeps with its MCP server logs (run `claude --debug` to see them).
+4. In another terminal, watch every message pass: `tail -F /tmp/naka.log` (on Windows, see [Windows](#windows)). Each line is one JSON message; `"direction":"blocked"` marks calls Naka answered itself. Naka's own start-up lines (which servers started, how many tools) go to stderr, which Claude Code keeps with its MCP server logs (run `claude --debug` to see them).
 5. Start `claude` in the repo folder and try a few calls. With the example config, listing and reading inside `~/Documents/Workspace` work, and so does reading the `memory` server's notes; anything elsewhere in Documents, and any `.env` or `*.pem` file, is refused.
 
 The log holds full messages, file names and contents included, so don't share it or commit it.
+
+### Windows
+
+Naka builds, tests and runs natively on Windows, from Command Prompt or PowerShell. What is different there:
+
+| What | macOS and Linux | Windows |
+| --- | --- | --- |
+| Log file | `/tmp/naka.log` | `%TEMP%\naka.log`, usually `C:\Users\<you>\AppData\Local\Temp\naka.log` |
+| `~` in the config | `HOME` | `USERPROFILE`, such as `C:\Users\<you>` (then `HOME` if that's missing) |
+| A server `command` like `npx` | Found in `PATH` | Found in `PATH` with each extension in `PATHEXT`, so `npx` finds `npx.cmd` |
+| `allow_under` | `/...` or `~/...` | `C:\...`, `C:/...`, `~/...` or `~\...`. A path with no drive, like `\work`, is refused. |
+
+The try-it steps in Command Prompt:
+
+```bat
+copy naka.example.toml naka.toml
+mkdir "%USERPROFILE%\Documents\Workspace"
+cargo build
+claude mcp add naka -- "%CD%\target\debug\naka.exe" "%CD%\naka.toml"
+```
+
+To watch the log in PowerShell: `Get-Content -Wait "$env:TEMP\naka.log"`.
+
+CI runs on Linux only: the repo is private, so every job costs minutes, and Windows minutes cost twice as much. Some tests are marked `#[cfg(windows)]` and only run when someone runs `cargo test` on Windows, so please do that before merging a change to `paths.rs` or `upstream.rs`. You can at least check that the Windows build compiles from Linux or WSL, without a Windows machine:
+
+```bash
+rustup target add x86_64-pc-windows-gnu
+cargo clippy --all-targets --target x86_64-pc-windows-gnu -- -D warnings
+```
 
 ### See the replay page
 
 While Naka runs (or after), in another terminal from the repo folder:
 
 ```bash
-cargo run -p naka -- replay            # reads /tmp/naka.log
+cargo run -p naka -- replay            # reads /tmp/naka.log (%TEMP%\naka.log on Windows)
 cargo run -p naka -- replay other.log  # or any other log file
 ```
 

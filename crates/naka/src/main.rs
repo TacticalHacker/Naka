@@ -16,9 +16,21 @@ use naka_core::config::Config;
 use naka_core::proxy::Proxy;
 use naka_core::replay;
 
-/// Where every message is logged. A fixed path is fine for now; it moves
-/// into the config with the audit log work later in milestone 1.
-const LOG_PATH: &str = "/tmp/naka.log";
+/// Where every message is logged: `/tmp/naka.log` on macOS and Linux, and
+/// `naka.log` in the temp folder on Windows, which has no `/tmp` (usually
+/// `C:\Users\<you>\AppData\Local\Temp\naka.log`). A fixed place is fine for
+/// now; it moves into the config with the audit log work later in milestone 1.
+///
+/// macOS keeps `/tmp/naka.log` rather than `temp_dir()`, because there
+/// `temp_dir()` is a long per-user folder under `/var/folders`, and the docs
+/// and the replay page's default both say `/tmp/naka.log`.
+fn log_path() -> PathBuf {
+    if cfg!(windows) {
+        std::env::temp_dir().join("naka.log")
+    } else {
+        PathBuf::from("/tmp/naka.log")
+    }
+}
 
 /// Until agents get their own keys (milestone 2), every caller is checked
 /// as the agent named "claude", so the config needs an `[[agents]]` block
@@ -46,7 +58,7 @@ async fn main() -> ExitCode {
         && command == "replay"
     {
         let log = match rest {
-            [] => PathBuf::from(LOG_PATH),
+            [] => log_path(),
             [path] => PathBuf::from(path),
             _ => {
                 eprintln!("{USAGE}");
@@ -86,12 +98,7 @@ async fn main() -> ExitCode {
         }
     };
 
-    let proxy = Proxy::new(
-        config,
-        AGENT,
-        PathBuf::from(config_path),
-        PathBuf::from(LOG_PATH),
-    );
+    let proxy = Proxy::new(config, AGENT, PathBuf::from(config_path), log_path());
     match proxy.run().await {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {

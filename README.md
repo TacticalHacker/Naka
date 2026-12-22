@@ -60,7 +60,7 @@ For every tool call, Naka will eventually:
 | Allow-list per agent in `naka.toml`: allowed, held for approval (refused for now), or denied by default | Naka over HTTP, for cloud AI apps (see [shipping](docs/infra.md)) |
 | Path rules: limit file tools to certain folders, and never touch names like `.env` | A key per agent, and secrets kept in Naka |
 | Fails closed: anything Naka can't read is refused, never passed on | An optional sandbox per server (Docker, later gVisor) |
-| Every message logged as JSON lines in `/tmp/naka.log` | Rate limits, and rules as WASM plugins |
+| Every message logged as JSON lines in `/tmp/naka.log` (`%TEMP%\naka.log` on Windows) | Rate limits, and rules as WASM plugins |
 | `naka replay`: a local page showing each call, which server it was for, who decided, why, and which rule | |
 
 ## Quick start
@@ -85,6 +85,33 @@ You need [Rust](https://rustup.rs/), Node.js (for the two example servers) and [
    ```
    Then open http://127.0.0.1:7878.
 5. **Start `claude` in this folder** and ask it to use the naka tools. Claude sees every tool as `<server>__<tool>`, such as `files__read_text_file` and `memory__read_graph`. Try listing a folder in `~/Documents/Workspace` (allowed), reading a file somewhere else in Documents (denied: outside the folder), reading a `.env` file (denied: on the deny list), reading the notes graph (allowed, from the other server), or saving a note (held for approval). Each call shows up on the replay page, saying which server it was for, who decided, why, and which line of `naka.toml` decided it.
+
+### On Windows
+
+Naka also runs straight from Windows Command Prompt or PowerShell, without WSL. Install [Rust](https://rustup.rs/) with `rustup-init.exe` (it offers to install the Visual Studio C++ build tools Rust needs), Node.js and Claude Code, then from this folder in Command Prompt:
+
+1. **Build Naka:**
+   ```bat
+   cargo build -p naka
+   ```
+2. **Make your config**, and the folder the example lets Claude read. On Windows `~` means your user folder, so `~/Documents/Workspace` is `C:\Users\<you>\Documents\Workspace`:
+   ```bat
+   copy naka.example.toml naka.toml
+   mkdir "%USERPROFILE%\Documents\Workspace"
+   ```
+   If OneDrive keeps your Documents folder, the one you see in Explorer may be `C:\Users\<you>\OneDrive\Documents` instead. Then put that folder's full path in `naka.toml` in place of `~/Documents` (in the `files` server's `args`) and `~/Documents/Workspace` (in `allow_under`), such as `'C:\Users\<you>\OneDrive\Documents\Workspace'`. Single quotes in TOML keep the backslashes as they are.
+3. **Add Naka to Claude Code.** `%CD%` is the current folder in Command Prompt (in PowerShell, use `$PWD`):
+   ```bat
+   claude mcp add naka -- "%CD%\target\debug\naka.exe" "%CD%\naka.toml"
+   ```
+4. **Open the replay page** in a second window, and leave it running:
+   ```bat
+   cargo run -p naka -- replay
+   ```
+   Then open http://127.0.0.1:7878. The log is `%TEMP%\naka.log`, usually `C:\Users\<you>\AppData\Local\Temp\naka.log`.
+5. **Start `claude` in this folder** and try the same calls as above.
+
+Naka finds `npx` on Windows even though it is really `npx.cmd`, so the example config works unchanged.
 
 Every config key is described in the [config reference](docs/reference/config.md). More detail on building and testing is in [contributing.md](docs/contributing.md#development-setup).
 

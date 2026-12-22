@@ -4,6 +4,7 @@
 //! Naka plays the agent's part here. Once this is done the server is ready
 //! for tool calls, and `proxy.rs` takes over its pipes.
 
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::{Duration, Instant};
 
@@ -48,7 +49,7 @@ impl Upstream {
     pub async fn start(id: &str, config: &ServerConfig) -> Result<Upstream, String> {
         let started = Instant::now();
         let command = config.command_line();
-        let mut child = Command::new(&command[0])
+        let mut child = Command::new(program(&command[0]))
             .args(&command[1..])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -196,6 +197,57 @@ impl Handshake {
     }
 }
 
+/// The program to start for `name`.
+///
+/// On macOS and Linux this is just `name`: the system looks it up in `PATH`.
+/// Windows is different. There `npx` is really `npx.cmd`, a batch file, and
+/// Rust's `Command` only adds `.exe` when it searches `PATH`, so
+/// `Command::new("npx")` fails with "program not found". A Windows terminal
+/// finds `npx.cmd` because it tries every extension in `PATHEXT`
+/// (`.COM;.EXE;.BAT;.CMD`, and so on). So on Windows we do the same search
+/// ourselves and start the full path, such as
+/// `C:\Program Files\nodejs\npx.cmd`. Rust then runs a `.cmd` file through
+/// `cmd.exe` for us, and refuses arguments it can't pass to it safely.
+fn program(name: &str) -> PathBuf {
+    if cfg!(windows) {
+        // `split_paths` splits `PATH` on `;` on Windows (and `:` elsewhere).
+        let folders: Vec<PathBuf> = std::env::var_os("PATH")
+            .map(|path| std::env::split_paths(&path).collect())
+            .unwrap_or_default();
+        let pathext =
+            std::env::var("PATHEXT").unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".to_string());
+        let extensions: Vec<&str> = pathext.split(';').filter(|e| !e.is_empty()).collect();
+        if let Some(found) = find_program(name, &folders, &extensions) {
+            return found;
+        }
+    }
+    PathBuf::from(name)
+}
+
+/// Looks for `name` plus one of `extensions` in each of `folders`, in order,
+/// the way a Windows terminal does: every extension in the first folder,
+/// then every extension in the next, and so on.
+///
+/// Returns `None`, so the caller uses `name` as it is, when `name` already
+/// has an extension (`node.exe`) or a folder in it (`C:\tools\server`),
+/// or when nothing matches. Kept apart from `program` so the tests can run
+/// it on any platform with folders of their own.
+fn find_program(name: &str, folders: &[PathBuf], extensions: &[&str]) -> Option<PathBuf> {
+    let as_path = Path::new(name);
+    if as_path.extension().is_some() || as_path.components().count() != 1 {
+        return None;
+    }
+    for folder in folders {
+        for extension in extensions {
+            let candidate = folder.join(format!("{name}{extension}"));
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+        }
+    }
+    None
+}
+
 /// "name version" from an MCP `serverInfo` object, or None.
 fn name_and_version(info: &Value) -> Option<String> {
     let name = info["name"].as_str()?;
@@ -203,4 +255,52 @@ fn name_and_version(info: &Value) -> Option<String> {
         Some(version) => format!("{name} {version}"),
         None => name.to_string(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // The extensions are lower case here because Linux file names are case
+    // sensitive and the files below are named `.cmd`. Windows isn't, so
+    // `PATHEXT`'s `.CMD` finds `npx.cmd` there.
+
+    /// A fresh, empty folder for one test.
+    fn temp_folder(test: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("naka-upstream-{}-{test}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn finds_a_batch_file_by_its_extension() {
+        let empty = temp_folder("empty");
+        let node = temp_folder("node");
+        std::fs::write(node.join("npx.cmd"), "").unwrap();
+        let found = find_program("npx", &[empty, node.clone()], &[".exe", ".cmd"]);
+        assert_eq!(found, Some(node.join("npx.cmd")));
+    }
+
+    #[test]
+    fn tries_every_extension_in_a_folder_before_the_next_folder() {
+        let first = temp_folder("first");
+        let second = temp_folder("second");
+        std::fs::write(first.join("tool.cmd"), "").unwrap();
+        std::fs::write(second.join("tool.exe"), "").unwrap();
+        let found = find_program("tool", &[first.clone(), second], &[".exe", ".cmd"]);
+        assert_eq!(found, Some(first.join("tool.cmd")));
+    }
+
+    #[test]
+    fn leaves_names_with_an_extension_or_a_folder_alone() {
+        let node = temp_folder("alone");
+        std::fs::write(node.join("node.exe.cmd"), "").unwrap();
+        std::fs::write(node.join("npx.cmd"), "").unwrap();
+        let folders = [node.clone()];
+        assert_eq!(find_program("node.exe", &folders, &[".cmd"]), None);
+        let with_folder = node.join("npx").display().to_string();
+        assert_eq!(find_program(&with_folder, &folders, &[".cmd"]), None);
+        assert_eq!(find_program("missing", &folders, &[".cmd"]), None);
+    }
 }

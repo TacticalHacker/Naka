@@ -18,7 +18,7 @@
 //! deny_names = [".env", "*.pem"]
 //! ```
 
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::path::{Component, Path, PathBuf};
 
 use serde::Deserialize;
@@ -34,8 +34,8 @@ pub struct PathRule {
     /// The argument names that hold a path, such as `path` or `paths`.
     /// An argument may be one string or a list of strings.
     pub arguments: Vec<String>,
-    /// Every path must be inside one of these folders. Start each one with
-    /// `/` or `~/`.
+    /// Every path must be inside one of these folders. Each one is a full
+    /// path (`/work`, or `C:\work` on Windows) or starts with `~/`.
     pub allow_under: Vec<String>,
     /// No part of the path may have one of these names. `*` matches any run
     /// of characters, so `*.pem` matches `server.pem`. Case is ignored.
@@ -77,6 +77,19 @@ impl PathRule {
             format!("`{raw}` isn't a full path, so Naka can't tell where it points")
         })?;
 
+        // On Windows, `notes.txt:hidden` names a hidden second stream of data
+        // inside `notes.txt` (an "alternate data stream"), and `.env::$DATA`
+        // reads `.env` itself. Either way the name Naka sees is not the file
+        // that gets read, so refuse any `:` inside a name. On macOS and Linux
+        // `:` is an ordinary letter in a file name, so this only runs on
+        // Windows.
+        if cfg!(windows) && has_stream_name(Path::new(raw)) {
+            return Err(format!(
+                "`{raw}` has a `:` inside a name, which on Windows can read a \
+                 different file than it seems to"
+            ));
+        }
+
         // Check the names twice: as written, and after following links. A
         // link called `notes.txt` that points at `.env` is caught by the
         // second check; a link called `.env` is caught by the first.
@@ -116,7 +129,14 @@ impl PathRule {
                 continue;
             };
             let name = name.to_string_lossy();
-            if self.deny_names.iter().any(|p| name_matches(p, &name)) {
+            // Windows drops dots and spaces at the end of a name, so
+            // `.env.` and `.env ` open `.env`. Compare without them there.
+            let compared = if cfg!(windows) {
+                name.trim_end_matches(['.', ' '])
+            } else {
+                &name
+            };
+            if self.deny_names.iter().any(|p| name_matches(p, compared)) {
                 return Some(name.into_owned());
             }
         }
@@ -133,9 +153,10 @@ impl PathRule {
             );
         }
         for root in &self.allow_under {
-            if !(root.starts_with('/') || root == "~" || root.starts_with("~/")) {
+            if !(Path::new(root).is_absolute() || starts_at_home(root)) {
                 return Err(format!(
-                    "allow_under `{root}` must start with `/` or `~/`, so it can't depend on \
+                    "allow_under `{root}` must be a full path (such as `/work`, or \
+                     `C:\\work` on Windows) or start with `~/`, so it can't depend on \
                      which folder Naka starts in"
                 ));
             }
@@ -178,12 +199,41 @@ fn paths_in(value: &Value) -> Option<Vec<&str>> {
 /// `allow_under` check. Returns `None` for a relative path, since we can't
 /// know what folder the server would read it from.
 fn resolve(raw: &str) -> Option<PathBuf> {
-    let home = std::env::var_os("HOME");
+    let home = home_dir();
     let expanded = expand_home(raw, home.as_deref())?;
     if !expanded.is_absolute() {
         return None;
     }
     Some(follow_links(&remove_dots(&expanded)))
+}
+
+/// The user's home folder, the one `~` stands for.
+///
+/// macOS and Linux keep it in `HOME`. Windows keeps it in `USERPROFILE`
+/// (such as `C:\Users\nikhil`) and usually has no `HOME` at all, except in
+/// shells such as Git Bash that set one. So on Windows we look at
+/// `USERPROFILE` first, then `HOME`, which is the order Rust's own
+/// `std::env::home_dir` uses there.
+///
+/// `cfg!(windows)` is a plain `true` or `false` fixed at compile time. Both
+/// branches are still compiled and type-checked on every platform, so a
+/// mistake in the Windows branch shows up on Linux too. That is why we use it
+/// here rather than `#[cfg(windows)]`, which would leave the code out of the
+/// Linux build altogether.
+pub(crate) fn home_dir() -> Option<OsString> {
+    if cfg!(windows)
+        && let Some(profile) = std::env::var_os("USERPROFILE")
+        && !profile.is_empty()
+    {
+        return Some(profile);
+    }
+    std::env::var_os("HOME")
+}
+
+/// True if `raw` starts with the home folder: `~` alone, `~/`, or on
+/// Windows also `~\`.
+fn starts_at_home(raw: &str) -> bool {
+    raw == "~" || raw.starts_with("~/") || (cfg!(windows) && raw.starts_with("~\\"))
 }
 
 /// Replaces a leading `~` with the home folder. Takes `home` as an argument
@@ -199,10 +249,31 @@ pub(crate) fn expand_home(raw: &str, home: Option<&OsStr>) -> Option<PathBuf> {
     if raw == "~" {
         return home.map(PathBuf::from);
     }
-    match raw.strip_prefix("~/") {
-        Some(rest) => home.map(|h| Path::new(h).join(rest)),
-        None => Some(Path::new(raw).to_path_buf()),
+    if !starts_at_home(raw) {
+        return Some(Path::new(raw).to_path_buf());
     }
+    // `raw[2..]` is everything after `~/` (or `~\`). Adding it one name at a
+    // time with `push` puts the platform's own separator between the names,
+    // so `~/Documents/Workspace` becomes `C:\Users\nikhil\Documents\Workspace`
+    // on Windows rather than a mix of `\` and `/`. Empty names (from `//`)
+    // are skipped. Only Windows splits on `\` too: on macOS and Linux a
+    // backslash is an ordinary letter in a file name.
+    let separators: &[char] = if cfg!(windows) { &['/', '\\'] } else { &['/'] };
+    let mut path = PathBuf::from(home?);
+    for name in raw[2..].split(separators).filter(|name| !name.is_empty()) {
+        path.push(name);
+    }
+    Some(path)
+}
+
+/// True if any name in `path` has a `:` in it, as in `notes.txt:hidden`. The
+/// `C:` at the start of a Windows path is a prefix, not a name, so it doesn't
+/// count. Only called on Windows; see `check_one`.
+fn has_stream_name(path: &Path) -> bool {
+    path.components().any(|part| match part {
+        Component::Normal(name) => name.to_string_lossy().contains(':'),
+        _ => false,
+    })
 }
 
 /// Removes `.` and `..` parts without touching the disk, the way Node's
@@ -327,8 +398,12 @@ mod tests {
     #[test]
     fn refuses_a_file_outside_the_folder() {
         let root = temp_folder("outside");
+        // Another temp folder rather than `/etc/passwd`, because `/etc` isn't
+        // a full path on Windows (it has no drive), so it would be refused
+        // for a different reason there.
+        let elsewhere = temp_folder("outside-other").join("passwd");
         let error = rule(&root)
-            .check(&json!({ "path": "/etc/passwd" }))
+            .check(&json!({ "path": elsewhere }))
             .unwrap_err();
         assert!(error.contains("outside"), "error was: {error}");
     }
@@ -422,6 +497,8 @@ mod tests {
     #[test]
     fn expands_the_home_folder() {
         let home = OsStr::new("/home/roshan");
+        // `PathBuf` compares part by part, not letter by letter, so this
+        // passes on Windows too, where the result is `/home/roshan\Documents`.
         assert_eq!(
             expand_home("~/Documents", Some(home)),
             Some(PathBuf::from("/home/roshan/Documents"))
@@ -429,6 +506,11 @@ mod tests {
         assert_eq!(
             expand_home("~", Some(home)),
             Some(PathBuf::from("/home/roshan"))
+        );
+        // Doubled slashes don't add empty names.
+        assert_eq!(
+            expand_home("~//Documents//Workspace", Some(home)),
+            Some(PathBuf::from("/home/roshan/Documents/Workspace"))
         );
         // No HOME set: we can't expand it, so the path is refused.
         assert_eq!(expand_home("~/Documents", None), None);
@@ -441,15 +523,74 @@ mod tests {
     }
 
     #[test]
+    fn finds_names_with_a_colon() {
+        assert!(has_stream_name(Path::new("/work/notes.txt:hidden")));
+        assert!(has_stream_name(Path::new("/work/.env::$DATA")));
+        assert!(!has_stream_name(Path::new("/work/notes.txt")));
+    }
+
+    // The tests below only exist in the Windows build, because they check
+    // what Naka does differently there. `cargo test` on Linux skips them;
+    // they run when someone runs `cargo test` on Windows.
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_splits_home_paths_on_either_slash() {
+        let home = OsStr::new(r"C:\Users\nikhil");
+        let expected = Some(PathBuf::from(r"C:\Users\nikhil\Documents\Workspace"));
+        assert_eq!(expand_home(r"~\Documents\Workspace", Some(home)), expected);
+        assert_eq!(expand_home("~/Documents/Workspace", Some(home)), expected);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_refuses_data_streams() {
+        let root = temp_folder("streams");
+        std::fs::write(root.join(".env"), "TOKEN=x").unwrap();
+        for name in ["notes.txt:hidden", ".env::$DATA"] {
+            let file = format!("{}\\{name}", root.display());
+            let result = rule(&root).check(&json!({ "path": file }));
+            assert!(result.is_err(), "{name} should be refused");
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_refuses_denied_names_with_trailing_dots_or_spaces() {
+        let root = temp_folder("trailing");
+        for name in [".env.", ".env ", "server.pem.."] {
+            let file = format!("{}\\{name}", root.display());
+            let result = rule(&root).check(&json!({ "path": file }));
+            assert!(result.is_err(), "{name:?} should be refused");
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_accepts_drive_paths_in_allow_under() {
+        let allowed = vec!["read_text_file".to_string()];
+        let mut r = rule(Path::new(r"C:\work"));
+        assert!(r.validate(&allowed).is_ok());
+        r.allow_under = vec![r"~\work".to_string()];
+        assert!(r.validate(&allowed).is_ok());
+        // No drive: it would depend on which drive Naka starts on.
+        r.allow_under = vec![r"\work".to_string()];
+        assert!(r.validate(&allowed).is_err());
+    }
+
+    #[test]
     fn validate_catches_config_mistakes() {
         let allowed = vec!["read_text_file".to_string()];
-        let mut r = rule(Path::new("/work"));
+        let mut r = rule(&temp_folder("validate"));
         assert!(r.validate(&allowed).is_ok());
+
+        r.allow_under = vec!["~/work".to_string()];
+        assert!(r.validate(&allowed).is_ok(), "home folder");
 
         r.allow_under = vec!["work".to_string()];
         assert!(r.validate(&allowed).is_err(), "relative folder");
 
-        r.allow_under = vec!["/work".to_string()];
+        r.allow_under = vec!["~/work".to_string()];
         r.tools = vec!["write_file".to_string()];
         assert!(r.validate(&allowed).is_err(), "tool not in allowed_tools");
 

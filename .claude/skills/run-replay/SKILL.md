@@ -12,13 +12,13 @@ The facts the steps rely on live in `crates/naka/src/main.rs`. Check there if an
 | What | Value |
 | --- | --- |
 | Address | http://127.0.0.1:7878 (`REPLAY_PORT`), this machine only |
-| Default log | `/tmp/naka.log` (`LOG_PATH`). Another log: `cargo run -p naka -- replay <file>` |
+| Default log | `/tmp/naka.log`, or `%TEMP%\naka.log` on Windows (`log_path()`). Another log: `cargo run -p naka -- replay <file>` |
 | Routes | `/` is the page; `/api/replay` is the JSON it reloads every 2 seconds |
 
 ## 1. Look before starting
 
 - **The port.** Run `lsof -nP -iTCP:7878 -sTCP:LISTEN`. If something is already listening, check whether it's a replay page: `curl -s http://127.0.0.1:7878/ | grep -o '<title>[^<]*'` prints `<title>Naka replay` if it is. If so, don't start a second one. Tell the user it was already running (possibly from an older build) and go on to step 3. If it's something else, tell the user what holds the port, and don't stop a process this session didn't start.
-- **The log.** Run `ls -la /tmp/naka.log`, or the file the user named. A missing log is fine, because the page starts anyway and explains how to make one. Say so up front so an empty page isn't a surprise.
+- **The log.** Run `ls -la /tmp/naka.log` (on Windows, `dir "%TEMP%\naka.log"`), or the file the user named. A missing log is fine, because the page starts anyway and explains how to make one. Say so up front so an empty page isn't a surprise.
 
 ## 2. Build, then start it in the background
 

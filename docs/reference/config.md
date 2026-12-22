@@ -21,7 +21,7 @@ Naka reads and checks the whole file before it starts any server. It refuses to 
 - a server ID isn't 1 to 20 lowercase letters, digits and hyphens
 - two `[[agents]]` blocks have the same `agent` name
 - a rule names a tool without its server (`read_text_file` instead of `files/read_text_file`), or on a server that has no `[servers.<id>]` table
-- a path rule is empty, has an `allow_under` folder that doesn't start with `/` or `~/`, or covers a tool that isn't in `allowed_tools`
+- a path rule is empty, has an `allow_under` folder that isn't a full path (`/work`, or `C:\work` on Windows) and doesn't start with `~/`, or covers a tool that isn't in `allowed_tools`
 
 Then it starts each server, in server ID order, and asks for its tools. It refuses to start if a server can't be started, doesn't finish its start-up within 2 minutes, or if two tools would get the same name (see [Tool names](#tool-names)).
 
@@ -31,8 +31,8 @@ Then it starts each server, in server ID order, and asks for its tools. It refus
 
 | Key | Type | Required | Meaning |
 | --- | --- | --- | --- |
-| `command` | string | Yes | The program to run, such as `npx`. |
-| `args` | list of strings | No (default empty) | Its arguments. A leading `~/` (or a lone `~`) is turned into your home folder, since Naka runs the program directly, without a shell to do it. |
+| `command` | string | Yes | The program to run, such as `npx`. On Windows, a name with no extension is also looked for with each extension in `PATHEXT`, so `npx` finds `npx.cmd`. |
+| `args` | list of strings | No (default empty) | Its arguments. A leading `~/` (or a lone `~`) is turned into your home folder, since Naka runs the program directly, without a shell to do it. The home folder is `HOME`, or `USERPROFILE` on Windows, where `~\` works too. |
 
 Each server runs as Naka's child program, with Naka's environment, and stops when Naka stops.
 
@@ -75,10 +75,10 @@ needs_approval = ["files/write_file", "memory/create_entities"]
 | --- | --- | --- | --- |
 | `tools` | list of strings | Yes | Tools this rule covers, as `<server ID>/<tool>`. Each must also be in the agent's `allowed_tools`. |
 | `arguments` | list of strings | Yes | Names of the arguments that hold paths, such as `path`. Each may be one string or a list of strings. A call missing one of them is refused. |
-| `allow_under` | list of strings | Yes | Folders every path must be inside. Start each with `/` or `~/` (your home folder). |
+| `allow_under` | list of strings | Yes | Folders every path must be inside. Each is a full path (`/work`, or `C:\work` on Windows) or starts with `~/` (your home folder). In TOML, write a Windows path in single quotes, such as `'C:\work'`, so the backslashes stay as they are. |
 | `deny_names` | list of strings | No (default empty) | Names no part of the path may have. `*` matches any run of characters, so `*.pem` matches `server.pem`. Case is ignored. A folder name such as `.ssh` blocks everything inside it. |
 
-Before comparing, Naka expands `~/`, removes `.` and `..`, and follows links, so `~/Documents/Workspace/../../.ssh/id_rsa` and a link that points outside the folder are both caught. Relative paths are refused.
+Before comparing, Naka expands `~/`, removes `.` and `..`, and follows links, so `~/Documents/Workspace/../../.ssh/id_rsa` and a link that points outside the folder are both caught. Relative paths are refused. On Windows, so is a path with no drive (`\work`), and a path with a `:` inside a name (`notes.txt:hidden`, which reads a hidden stream in the file), and `deny_names` also catches names with dots or spaces added at the end (`.env.`), because Windows drops those and opens `.env`.
 
 Example:
 
