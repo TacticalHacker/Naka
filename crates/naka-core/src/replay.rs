@@ -682,10 +682,21 @@ mod tests {
                 r#"{"id":0,"method":"initialize"}"#,
             ),
             line(200, 7, "naka_to_agent", "", r#"{"id":0,"result":{}}"#),
-            // Run 200 numbers its calls from 1 too. This one gets no answer.
+            // One more message than run 100 sent, so run 200's call sits at
+            // a different place in its events than run 100's call does. A
+            // map shared by both runs would then send run 100's answer to
+            // the wrong place.
             line(
                 200,
                 8,
+                "agent_to_naka",
+                "",
+                r#"{"method":"notifications/initialized"}"#,
+            ),
+            // Run 200 numbers its calls from 1 too. This one gets no answer.
+            line(
+                200,
+                9,
                 "agent_to_server",
                 r#","server":"memory","tool":"read_graph","call_id":1"#,
                 r#"{"id":2,"method":"tools/call","params":{"name":"memory__read_graph"}}"#,
@@ -693,7 +704,7 @@ mod tests {
             // Run 100's answer, after run 200's lines.
             line(
                 100,
-                9,
+                10,
                 "server_to_agent",
                 r#","server":"files","call_id":1"#,
                 r#"{"id":2,"result":{"content":[]}}"#,
@@ -726,7 +737,7 @@ mod tests {
         let first_calls = calls(first);
         assert_eq!(first_calls.len(), 1);
         assert_eq!(first_calls[0].tool, "list_directory");
-        assert_eq!(first_calls[0].response_at_ms, Some(9));
+        assert_eq!(first_calls[0].response_at_ms, Some(10));
 
         let second = &replay.sessions[0];
         assert_eq!(second.agent.as_deref(), Some("reviewer"));
