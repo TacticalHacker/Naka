@@ -30,7 +30,7 @@ The first three can come from one tool, **cargo-dist**: it builds the programs f
 
 | Setup | How the agent reaches Naka | Works today? |
 | --- | --- | --- |
-| On your own computer, next to Claude Code, Cursor or another local app | The app starts Naka as a local program (stdio) | Yes, in front of one server |
+| On your own computer, next to Claude Code, Cursor or another local app | The app starts Naka as a local program (stdio) | Yes, in front of several servers |
 | On your own computer, shared by several local apps | Naka listens on `127.0.0.1` over HTTP ([ADR 0003](decisions/0003-mcp-transports.md)) | Not yet (milestone 1) |
 | On a server your team runs | Naka over HTTP at an address your team controls | Not yet |
 

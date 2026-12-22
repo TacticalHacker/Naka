@@ -51,17 +51,16 @@ Run all of these before you open a pull request. CI runs the same four on every 
 
 ### Try the proxy with Claude Code
 
-1. Copy the example config: `cp naka.example.toml naka.toml`. Change the allow-list if you like; every key is in the [config reference](reference/config.md).
+1. Copy the example config: `cp naka.example.toml naka.toml`. It starts two servers, `files` and `memory`. Change the servers or the allow-list if you like; every key is in the [config reference](reference/config.md).
 2. Build: `cargo build`.
-3. Add Naka to Claude Code as an MCP server, from the repo folder. Naka takes the config file first, then the command for the real server:
+3. Add Naka to Claude Code as an MCP server, from the repo folder. The config file is the only argument:
 
    ```bash
-   claude mcp add naka-fs -- "$PWD/target/debug/naka" "$PWD/naka.toml" \
-     npx -y @modelcontextprotocol/server-filesystem ~/Documents
+   claude mcp add naka -- "$PWD/target/debug/naka" "$PWD/naka.toml"
    ```
 
-4. In another terminal, watch every message pass: `tail -F /tmp/naka.log`. Lines starting `BLOCKED` are calls Naka answered itself.
-5. Start `claude` in the repo folder and try a few calls. With the example config, listing and reading inside `~/Documents/Workspace` work; anything elsewhere in Documents, and any `.env` or `*.pem` file, is refused.
+4. In another terminal, watch every message pass: `tail -F /tmp/naka.log`. Each line is one JSON message; `"direction":"blocked"` marks calls Naka answered itself. Naka's own start-up lines (which servers started, how many tools) go to stderr, which Claude Code keeps with its MCP server logs (run `claude --debug` to see them).
+5. Start `claude` in the repo folder and try a few calls. With the example config, listing and reading inside `~/Documents/Workspace` work, and so does reading the `memory` server's notes; anything elsewhere in Documents, and any `.env` or `*.pem` file, is refused.
 
 The log holds full messages, file names and contents included, so don't share it or commit it.
 

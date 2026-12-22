@@ -3,9 +3,12 @@
 pub mod audit;
 pub mod config;
 pub mod gate;
+pub mod gateway;
 pub mod info;
 pub mod message_log;
 pub mod paths;
 pub mod policy;
 pub mod proxy;
 pub mod replay;
+pub mod router;
+pub mod upstream;

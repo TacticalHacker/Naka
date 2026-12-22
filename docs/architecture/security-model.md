@@ -1,6 +1,6 @@
 # Security model
 
-> Status: Draft · Last updated: 2026-12-19
+> Status: Draft · Last updated: 2026-12-22
 
 **Proposed.** Naka is a security tool, so we write down early what it should protect against and what it can't. This keeps promises honest and guides design choices. Update it whenever the design changes.
 
@@ -40,13 +40,16 @@ Early milestone 1 behaviour, kept here so the promises above aren't mistaken for
 - **Naka never sees the conversation.** Only tool calls and their results pass through it, never the user's prompts or the model's replies.
 - **Fail closed on what it can't read.** A message from the agent that isn't valid JSON, isn't a single JSON object, or is a tool call with no tool name is refused with a JSON-RPC error. It never reaches the server.
 - **Deny by default.** A tool call goes through only if the tool is on the agent's `allowed_tools`. Tools on `needs_approval` are refused with a "holding this call" message, since approvals don't exist yet. An agent with no rules at all has every call refused.
-- **Strict config.** Unknown keys, a missing `[[agents]]` list, or two blocks for the same agent stop Naka from starting.
+- **Strict config.** Unknown keys, no `[servers.<id>]` tables, a missing `[[agents]]` list, two blocks for the same agent, or a rule naming a tool without its server (or on a server that isn't listed) stop Naka from starting. So do two tools that would end up with the same name.
+- **Only known tools.** A tool call is sent only to the server that listed that tool, under Naka's name for it (`<server ID>__<tool>`). A name Naka never listed is refused. Rules name tools with their server (`files/read_text_file`), so allowing a tool on one server never allows a tool of the same name on another.
+- **Servers can't reach the agent.** Naka answers the agent's handshake and tool list itself, and gives each server its own call numbers, so a server only ever sees calls meant for it, and can't answer a call that went to another server. Requests from a server (such as asking for the agent's folders, or asking the user a question) are refused, not passed on. Server notifications are kept in the log and not passed on, so a server can't change the tool list after start-up.
 - **Paths are checked only where a path rule says so.** Without a path rule, allowing `read_text_file` allows it on every path the server can reach. With one, each named argument must be a full path inside `allow_under`, with no part matching `deny_names` (case ignored). Naka removes `..` and follows links before comparing, both for the path as written and for where it really leads. A missing or non-text path argument is refused.
 - **Limits of path rules.** They only see the arguments they name: a tool with a path in another argument (such as `move_file`'s `source` and `destination`) needs those listed too. A listing tool can still show the *names* of denied files inside an allowed folder. A link could be swapped between Naka's check and the server opening the file; the server's own folder limits are the backstop for that.
 - **One identity.** Every caller is checked as the agent `claude`. Real agent identity comes in milestone 2.
-- **The log is not safe to share.** `/tmp/naka.log` holds every message in full, as JSON lines (plus, at the start of each run, the agent name, the config file's path and the command that started the server), including file names, file contents and any secrets a tool returns. It isn't the audit log yet, nothing is masked, and the file gets the system's default permissions, so other users on the same machine may be able to read it.
+- **The log is not safe to share.** `/tmp/naka.log` holds every message in full, as JSON lines (plus, at the start of each run, the agent name, the config file's path and the command that started each server), including file names, file contents and any secrets a tool returns. It isn't the audit log yet, nothing is masked, and the file gets the system's default permissions, so other users on the same machine may be able to read it.
 - **The replay page is local only.** `naka replay` listens on 127.0.0.1, has no login, and shows the whole log. The page puts all log data on screen as plain text, never as HTML, so a tool result can't run code in your browser.
-- **Server messages aren't checked.** Replies, including the tool list, pass back to the agent unchanged.
+- **Server replies aren't checked.** Answers to tool calls pass back to the agent unchanged, apart from the id. Every tool a server lists is shown to the agent, even ones its rules don't allow; calling those is refused.
+- **Every server starts with Naka.** Servers run as Naka's child programs, with Naka's user and environment, and stop when Naka stops. If one fails to start, Naka refuses to start.
 
 ## Rules for contributors
 

@@ -3,12 +3,14 @@
 //! Every key is described in `docs/reference/config.md`. Why TOML, and why
 //! unknown keys are an error, is in `docs/decisions/0007-config-format.md`.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
+use std::ffi::OsStr;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 
+use crate::paths::expand_home;
 use crate::policy::AgentRule;
 
 /// Everything Naka reads from its config file.
@@ -20,6 +22,13 @@ use crate::policy::AgentRule;
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
+    /// The MCP servers Naka starts and sits in front of, by server ID. In
+    /// TOML each one is a `[servers.<id>]` table, such as `[servers.files]`.
+    ///
+    /// `BTreeMap` is a map that keeps its keys sorted, like Java's `TreeMap`.
+    /// We use it instead of `HashMap` so servers always start, and tools
+    /// always list, in the same order: alphabetical by server ID.
+    pub servers: BTreeMap<String, ServerConfig>,
     /// One entry per `[[agents]]` block in the file.
     ///
     /// There's no `#[serde(default)]` here on purpose: a file with no
@@ -27,6 +36,46 @@ pub struct Config {
     /// everything, so Naka refuses to start and says so.
     pub agents: Vec<AgentRule>,
 }
+
+/// How to start one MCP server: the program and its arguments, exactly as
+/// you'd type them in a terminal, split into a list.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ServerConfig {
+    pub command: String,
+    /// Optional; many servers need none. A leading `~/` in an argument is
+    /// turned into your home folder, because Naka starts the server
+    /// directly, without a shell that would normally do that for you.
+    #[serde(default)]
+    pub args: Vec<String>,
+}
+
+impl ServerConfig {
+    /// The command and its arguments, ready to start: program first, with
+    /// a leading `~/` turned into the home folder in each part.
+    pub fn command_line(&self) -> Vec<String> {
+        let home = std::env::var_os("HOME");
+        let mut parts = Vec::with_capacity(1 + self.args.len());
+        parts.push(expand_arg(&self.command, home.as_deref()));
+        for arg in &self.args {
+            parts.push(expand_arg(arg, home.as_deref()));
+        }
+        parts
+    }
+}
+
+/// One part of a command, with `~` expanded if it starts with one. If there
+/// is no home folder to use, the part stays as it was.
+fn expand_arg(arg: &str, home: Option<&OsStr>) -> String {
+    match expand_home(arg, home) {
+        Some(path) => path.display().to_string(),
+        None => arg.to_string(),
+    }
+}
+
+/// Longest server ID allowed. ADR 0006 keeps IDs short, so `<id>__<tool>`
+/// still fits the 64 characters AI models accept for a tool name.
+const MAX_SERVER_ID_LEN: usize = 20;
 
 /// Everything that can go wrong while loading the config.
 ///
@@ -118,6 +167,16 @@ impl Config {
     /// Checks things serde can't: rules that parse fine but would behave in
     /// a surprising way. Returns a plain sentence describing the first problem.
     fn validate(&self) -> Result<(), String> {
+        if self.servers.is_empty() {
+            return Err(
+                "add at least one [servers.<id>] table, so Naka has a server to sit in front of"
+                    .to_string(),
+            );
+        }
+        for id in self.servers.keys() {
+            check_server_id(id)?;
+        }
+
         // `policy::check` stops at the first rule whose name matches, so a
         // second block for the same agent would be silently ignored. Refuse
         // it instead: a security config shouldn't have rules that do nothing.
@@ -130,7 +189,19 @@ impl Config {
                     rule.agent
                 ));
             }
+            // Every tool a rule names must look like `<server ID>/<tool>`,
+            // with a server that exists. A typo here would otherwise make a
+            // rule that can never match.
+            for tool in &rule.allowed_tools {
+                self.check_tool_key(&rule.agent, "allowed_tools", tool)?;
+            }
+            for tool in &rule.needs_approval {
+                self.check_tool_key(&rule.agent, "needs_approval", tool)?;
+            }
             for path_rule in &rule.path_rules {
+                for tool in &path_rule.tools {
+                    self.check_tool_key(&rule.agent, "path_rules.tools", tool)?;
+                }
                 path_rule
                     .validate(&rule.allowed_tools)
                     .map_err(|problem| format!("agent `{}`: {problem}", rule.agent))?;
@@ -138,6 +209,52 @@ impl Config {
         }
         Ok(())
     }
+
+    /// Checks one tool name in a rule: `files/read_text_file` is fine when
+    /// there is a `[servers.files]` table.
+    fn check_tool_key(&self, agent: &str, list: &str, key: &str) -> Result<(), String> {
+        // `split_once` cuts a string at the first `/`, giving back both
+        // halves, or None if there's no `/`. Like `key.split("/", 2)` in JS,
+        // but it hands you exactly two parts or nothing.
+        let Some((server, tool)) = key.split_once('/') else {
+            return Err(format!(
+                "agent `{agent}`: `{key}` in {list} needs its server, like `files/{key}`"
+            ));
+        };
+        if tool.is_empty() {
+            return Err(format!(
+                "agent `{agent}`: `{key}` in {list} has no tool name after the `/`"
+            ));
+        }
+        if !self.servers.contains_key(server) {
+            return Err(format!(
+                "agent `{agent}`: `{key}` in {list} names server `{server}`, but there's no [servers.{server}] table"
+            ));
+        }
+        Ok(())
+    }
+}
+
+/// A server ID may use lowercase letters, digits and hyphens, up to 20
+/// characters (ADR 0006). No underscores, because `__` separates the ID
+/// from the tool name in what the agent sees.
+pub fn check_server_id(id: &str) -> Result<(), String> {
+    if id.is_empty() || id.len() > MAX_SERVER_ID_LEN {
+        return Err(format!(
+            "server ID `{id}` must be 1 to {MAX_SERVER_ID_LEN} characters long"
+        ));
+    }
+    // `chars()` walks the text one character at a time. A plain `for` loop
+    // reads like Java's `for (char c : id.toCharArray())`.
+    for c in id.chars() {
+        let allowed = c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-';
+        if !allowed {
+            return Err(format!(
+                "server ID `{id}` may only use lowercase letters, digits and hyphens (found `{c}`)"
+            ));
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -149,96 +266,183 @@ mod tests {
     /// test breaks if someone changes the example into something invalid.
     const EXAMPLE: &str = include_str!("../../../naka.example.toml");
 
+    /// Every test below starts with this server table, so the agent rules
+    /// have a server to point at.
+    const SERVERS: &str = r#"
+        [servers.files]
+        command = "npx"
+        args = ["-y", "@modelcontextprotocol/server-filesystem", "/work"]
+    "#;
+
+    /// The server table plus `rest`, parsed and checked.
+    fn parse(rest: &str) -> Result<Config, String> {
+        let text = format!("{SERVERS}\n{rest}");
+        let config = Config::from_toml(&text).map_err(|e| e.to_string())?;
+        config.validate()?;
+        Ok(config)
+    }
+
     #[test]
     fn reads_the_example_file() {
         let config = Config::from_toml(EXAMPLE).expect("example should parse");
-        assert!(config.validate().is_ok());
-        assert_eq!(config.agents.len(), 1);
+        assert_eq!(config.validate(), Ok(()));
+        assert_eq!(config.servers.len(), 2);
+        assert!(config.servers.contains_key("files"));
         assert_eq!(config.agents[0].agent, "claude");
         assert!(
             config.agents[0]
                 .allowed_tools
-                .contains(&"list_directory".to_string())
+                .contains(&"files/list_directory".to_string())
         );
         assert_eq!(config.agents[0].path_rules.len(), 1);
     }
 
     #[test]
-    fn rejects_a_path_rule_for_a_tool_that_is_not_allowed() {
-        let text = r#"
+    fn rejects_a_tool_without_its_server() {
+        let problem = parse(
+            r#"
             [[agents]]
             agent = "claude"
             allowed_tools = ["list_directory"]
+        "#,
+        )
+        .unwrap_err();
+        assert!(
+            problem.contains("files/list_directory"),
+            "problem was: {problem}"
+        );
+    }
+
+    #[test]
+    fn rejects_a_tool_on_an_unknown_server() {
+        let problem = parse(
+            r#"
+            [[agents]]
+            agent = "claude"
+            allowed_tools = ["github/search"]
+        "#,
+        )
+        .unwrap_err();
+        assert!(
+            problem.contains("[servers.github]"),
+            "problem was: {problem}"
+        );
+    }
+
+    #[test]
+    fn rejects_a_file_with_no_servers() {
+        let text = r#"
+            [[agents]]
+            agent = "claude"
+            allowed_tools = []
+        "#;
+        assert!(Config::from_toml(text).is_err(), "servers is required");
+    }
+
+    #[test]
+    fn checks_server_ids() {
+        assert_eq!(check_server_id("jira-cloud"), Ok(()));
+        assert!(check_server_id("my_server").is_err(), "underscore");
+        assert!(check_server_id("Files").is_err(), "capital letter");
+        assert!(check_server_id("").is_err(), "empty");
+        assert!(
+            check_server_id("a-very-long-server-id-x").is_err(),
+            "too long"
+        );
+    }
+
+    #[test]
+    fn rejects_a_path_rule_for_a_tool_that_is_not_allowed() {
+        let problem = parse(
+            r#"
+            [[agents]]
+            agent = "claude"
+            allowed_tools = ["files/list_directory"]
 
             [[agents.path_rules]]
-            tools = ["read_text_file"]
+            tools = ["files/read_text_file"]
             arguments = ["path"]
             allow_under = ["/work"]
-        "#;
-        let config = Config::from_toml(text).unwrap();
-        let problem = config.validate().unwrap_err();
+        "#,
+        )
+        .unwrap_err();
         assert!(problem.contains("read_text_file"), "problem was: {problem}");
     }
 
     #[test]
     fn rejects_a_misspelled_key_in_a_path_rule() {
-        let text = r#"
+        let error = parse(
+            r#"
             [[agents]]
             agent = "claude"
-            allowed_tools = ["read_text_file"]
+            allowed_tools = ["files/read_text_file"]
 
             [[agents.path_rules]]
-            tools = ["read_text_file"]
+            tools = ["files/read_text_file"]
             arguments = ["path"]
             allow_undr = ["/work"]
-        "#;
-        let error = Config::from_toml(text).unwrap_err().to_string();
+        "#,
+        )
+        .unwrap_err();
         assert!(error.contains("allow_undr"), "message was: {error}");
     }
 
     #[test]
     fn needs_approval_is_optional() {
-        let text = r#"
+        // `r#"..."#` is a raw string: no escaping needed for the quotes inside.
+        let config = parse(
+            r#"
             [[agents]]
             agent = "claude"
-            allowed_tools = ["list_directory"]
-        "#;
-        // `r#"..."#` is a raw string: no escaping needed for the quotes inside.
-        let config = Config::from_toml(text).unwrap();
+            allowed_tools = ["files/list_directory"]
+        "#,
+        )
+        .unwrap();
         assert!(config.agents[0].needs_approval.is_empty());
     }
 
     #[test]
     fn rejects_a_misspelled_key() {
-        let text = r#"
+        let error = parse(
+            r#"
             [[agents]]
             agent = "claude"
-            alowed_tools = ["list_directory"]
-        "#;
-        let error = Config::from_toml(text).unwrap_err().to_string();
+            alowed_tools = ["files/list_directory"]
+        "#,
+        )
+        .unwrap_err();
         // The message names the bad key, so the user can find it.
         assert!(error.contains("alowed_tools"), "message was: {error}");
     }
 
     #[test]
     fn rejects_a_file_with_no_agents() {
-        assert!(Config::from_toml("").is_err());
+        assert!(parse("").is_err());
     }
 
     #[test]
     fn rejects_the_same_agent_twice() {
-        let text = r#"
+        let problem = parse(
+            r#"
             [[agents]]
             agent = "claude"
-            allowed_tools = ["list_directory"]
+            allowed_tools = ["files/list_directory"]
 
             [[agents]]
             agent = "claude"
-            allowed_tools = ["read_text_file"]
-        "#;
-        let config = Config::from_toml(text).unwrap();
-        let problem = config.validate().unwrap_err();
+            allowed_tools = ["files/read_text_file"]
+        "#,
+        )
+        .unwrap_err();
         assert!(problem.contains("more than one"), "problem was: {problem}");
+    }
+
+    #[test]
+    fn expands_home_in_server_arguments() {
+        let home = Some(OsStr::new("/home/ada"));
+        assert_eq!(expand_arg("~/Documents", home), "/home/ada/Documents");
+        assert_eq!(expand_arg("-y", home), "-y");
+        assert_eq!(expand_arg("~/x", None), "~/x");
     }
 
     #[test]

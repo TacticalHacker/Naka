@@ -5,7 +5,8 @@
 //!
 //! ```json
 //! {"session":1766145600123,"at_ms":1766145601456,"direction":"blocked",
-//!  "outcome":"denied","reason":"Naka denied this call: ...",
+//!  "outcome":"denied","reason":"...","rule":"agent \"claude\" › ...",
+//!  "server":"files","tool":"read_text_file",
 //!  "message":{"jsonrpc":"2.0","id":3,"method":"tools/call",...}}
 //! ```
 //!
@@ -30,16 +31,23 @@ use crate::gate::Outcome;
 #[serde(rename_all = "snake_case")]
 pub enum Direction {
     /// Naka itself, at start-up: which agent it checks calls as, which
-    /// config it read, and which server it started. Written once per run.
+    /// config it read, and which servers it started. Written once per run.
     SessionStart,
-    /// From the agent, forwarded to the server.
+    /// From the agent, forwarded to a server.
     AgentToServer,
-    /// From the server, passed back to the agent.
+    /// From a server, passed back to the agent.
     ServerToAgent,
-    /// From the agent, stopped by Naka. Never reached the server.
+    /// From the agent, stopped by Naka. Never reached a server.
     Blocked,
-    /// Naka's own answer to a blocked message.
+    /// Naka's own answer to the agent: to a blocked call, or to a message
+    /// Naka handles itself, such as the start-up handshake or `tools/list`.
     NakaToAgent,
+    /// From the agent, for Naka itself rather than any one server: the
+    /// handshake, `tools/list`, notifications.
+    AgentToNaka,
+    /// From a server, kept by Naka rather than passed on: notifications,
+    /// requests Naka doesn't pass on yet, answers nobody is waiting for.
+    ServerToNaka,
 }
 
 /// One line of the log.
@@ -71,6 +79,19 @@ pub struct LogEntry {
     /// as `agent "claude" › allowed_tools`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rule: Option<String>,
+    /// Which server (by its ID in naka.toml) the message went to or came
+    /// from, such as `files`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub server: Option<String>,
+    /// For tool calls: the tool's own name on that server, such as
+    /// `read_text_file` (the agent sees `files__read_text_file`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool: Option<String>,
+    /// For forwarded tool calls: the number Naka gave the call on its way
+    /// to the server. The call and its answer share it, which is how the
+    /// replay page pairs them up.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub call_id: Option<u64>,
     /// The message itself. If it wasn't valid JSON, this holds the raw text
     /// as a JSON string, so nothing is lost.
     pub message: Value,
@@ -91,26 +112,50 @@ pub fn message_value(line: &str) -> Value {
     serde_json::from_str(line).unwrap_or_else(|_| Value::String(line.to_string()))
 }
 
-/// The optional extras that go with an entry. Most entries have none.
+/// One entry, before it's written: a message, which way it went, and the
+/// extras that go with it. Most entries only set a few of the extras.
 ///
-/// The `<'a>` is a lifetime on a struct, the first one you've seen there.
-/// `Details` doesn't own its text: it borrows `&str`s from the caller, so it
-/// costs nothing to make. The `'a` tells Rust "a Details can't outlive the
-/// strings it points to". In TS or Java you'd never think about it, because
-/// the garbage collector keeps those strings alive; here the compiler checks
-/// it instead.
-///
-/// `Default` gives `Details::default()`, with every field `None`, and
-/// `Clone, Copy` let us pass it around freely (it's only a few pointers).
-#[derive(Debug, Default, Clone, Copy)]
-pub struct Details<'a> {
+/// The gateway builds these and the proxy writes them, so the gateway never
+/// touches the file and can be tested without one.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Record {
+    pub direction: Direction,
+    /// The message as one line of text, exactly as it passed through.
+    pub line: String,
     pub outcome: Option<Outcome>,
-    pub reason: Option<&'a str>,
-    pub rule: Option<&'a str>,
+    pub reason: Option<String>,
+    pub rule: Option<String>,
+    pub server: Option<String>,
+    pub tool: Option<String>,
+    pub call_id: Option<u64>,
 }
 
-/// Adds entries to the log file. One per task, so writers never share a
-/// file handle.
+impl Record {
+    /// A record with no extras. Set the ones you need afterwards:
+    ///
+    /// ```text
+    /// let mut record = Record::new(Direction::AgentToServer, line);
+    /// record.server = Some("files".to_string());
+    /// ```
+    ///
+    /// `impl Into<String>` lets callers pass a `&str` or a `String`, and
+    /// `into()` turns either into an owned String. Like an overload in Java,
+    /// written once.
+    pub fn new(direction: Direction, line: impl Into<String>) -> Record {
+        Record {
+            direction,
+            line: line.into(),
+            outcome: None,
+            reason: None,
+            rule: None,
+            server: None,
+            tool: None,
+            call_id: None,
+        }
+    }
+}
+
+/// Adds entries to the log file.
 pub struct LogWriter {
     file: File,
     session: u64,
@@ -128,54 +173,58 @@ impl LogWriter {
     }
 
     /// Writes one message as one line.
-    pub async fn write(
-        &mut self,
-        direction: Direction,
-        line: &str,
-        details: Details<'_>,
-    ) -> std::io::Result<()> {
-        self.write_value(direction, message_value(line), details)
-            .await
+    pub async fn write(&mut self, record: &Record) -> std::io::Result<()> {
+        // `clone` copies the strings out of the record: the entry needs its
+        // own copies, and the caller keeps the record.
+        let entry = LogEntry {
+            session: self.session,
+            at_ms: now_ms(),
+            direction: record.direction,
+            outcome: record.outcome,
+            reason: record.reason.clone(),
+            rule: record.rule.clone(),
+            server: record.server.clone(),
+            tool: record.tool.clone(),
+            call_id: record.call_id,
+            message: message_value(&record.line),
+        };
+        self.write_entry(&entry).await
     }
 
-    /// Writes the `session_start` entry that opens a run.
+    /// Writes the `session_start` entry that opens a run. `servers` is one
+    /// JSON object per server Naka started, made in `proxy.rs`.
     pub async fn write_start(
         &mut self,
         agent: &str,
         config: &Path,
-        server_command: &[String],
+        servers: &[Value],
     ) -> std::io::Result<()> {
         let message = serde_json::json!({
             "agent": agent,
             "config": config.display().to_string(),
-            "server_command": server_command,
+            "servers": servers,
             // `env!` reads a value at compile time. Cargo sets this one to
             // the version in Cargo.toml.
             "naka_version": env!("CARGO_PKG_VERSION"),
         });
-        self.write_value(Direction::SessionStart, message, Details::default())
-            .await
-    }
-
-    async fn write_value(
-        &mut self,
-        direction: Direction,
-        message: Value,
-        details: Details<'_>,
-    ) -> std::io::Result<()> {
-        // `map(str::to_string)` turns Option<&str> into Option<String>: an
-        // owned copy, because the entry outlives this call's borrowed text.
         let entry = LogEntry {
             session: self.session,
             at_ms: now_ms(),
-            direction,
-            outcome: details.outcome,
-            reason: details.reason.map(str::to_string),
-            rule: details.rule.map(str::to_string),
+            direction: Direction::SessionStart,
+            outcome: None,
+            reason: None,
+            rule: None,
+            server: None,
+            tool: None,
+            call_id: None,
             message,
         };
+        self.write_entry(&entry).await
+    }
+
+    async fn write_entry(&mut self, entry: &LogEntry) -> std::io::Result<()> {
         // Turning our own struct into JSON can't fail, so `expect` is safe.
-        let mut text = serde_json::to_string(&entry).expect("a LogEntry is always valid JSON");
+        let mut text = serde_json::to_string(entry).expect("a LogEntry is always valid JSON");
         text.push('\n');
         self.file.write_all(text.as_bytes()).await
     }
@@ -194,6 +243,9 @@ mod tests {
             outcome: Some(Outcome::Held),
             reason: Some("needs approval".to_string()),
             rule: Some(r#"agent "claude" › needs_approval"#.to_string()),
+            server: Some("files".to_string()),
+            tool: Some("write_file".to_string()),
+            call_id: None,
             message: message_value(r#"{"id":1}"#),
         };
         let text = serde_json::to_string(&entry).unwrap();
@@ -215,6 +267,9 @@ mod tests {
             outcome: None,
             reason: None,
             rule: None,
+            server: None,
+            tool: None,
+            call_id: None,
             message: message_value("{}"),
         };
         let text = serde_json::to_string(&entry).unwrap();
