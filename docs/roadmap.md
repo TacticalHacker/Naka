@@ -1,6 +1,6 @@
 # Roadmap
 
-> Status: Draft · Last updated: 2026-12-19
+> Status: Draft · Last updated: 2026-12-22
 
 The first version is planned over about eight weeks, in four milestones. Each milestone should end with something that runs and can be shown.
 
@@ -38,7 +38,7 @@ Update this table whenever a milestone starts or finishes.
 
 Proposed tasks:
 
-- [ ] Cargo workspace, CI (build, test, lint, format). The workspace exists; CI comes next.
+- [x] Cargo workspace, CI (build, test, lint, format). CI runs on every pull request ([.github/workflows/ci.yml](../.github/workflows/ci.yml)).
 - [ ] Accept connections from an MCP client. Works over stdio, in front of one server; Streamable HTTP later.
 - [ ] Connect to several upstream MCP servers from a config file
 - [ ] Merge their tool lists into one, with names that can't clash

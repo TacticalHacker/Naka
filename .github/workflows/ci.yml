@@ -1,0 +1,57 @@
+# CI: format-check, lint, build and test every pull request into main.
+# The commands match the "Development setup" table in docs/contributing.md,
+# so passing locally and passing here mean the same thing.
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  # Also run on main after each merge. That keeps main's own status honest,
+  # and the build cache saved on main can be reused by every pull request
+  # (a cache saved on a pull request branch is only visible to that branch).
+  push:
+    branches: [main]
+
+# The job only reads the code, so the token GitHub gives it can only read.
+permissions:
+  contents: read
+
+# A new push to a pull request cancels the run still going for the old commit.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    name: Format, lint, build and test
+    # One Linux job: the repo is private, so every job uses paid minutes,
+    # and a second job would repeat the toolchain setup and keep its own cache.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      # Caches ~/.cargo and target/ between runs. It must come after the
+      # toolchain step, because the cache key includes the rustc version.
+      - uses: Swatinem/rust-cache@v2
+
+      # Cheapest check first, so a formatting slip fails in seconds.
+      - name: Format
+        run: cargo fmt --check
+
+      # --locked fails if Cargo.lock is out of date with Cargo.toml,
+      # instead of quietly updating it (like npm ci versus npm install).
+      - name: Lint
+        run: cargo clippy --all-targets --locked -- -D warnings
+
+      - name: Build
+        run: cargo build --locked
+
+      - name: Test
+        run: cargo test --locked
