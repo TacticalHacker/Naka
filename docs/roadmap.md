@@ -2,7 +2,7 @@
 
 > Status: Draft · Last updated: 2026-12-22
 
-The first version is planned over about eight weeks, in four milestones. Each milestone should end with something that runs and can be shown.
+The first version was planned over about eight weeks, in four milestones. With approvals and the sandbox added ([ADR 0009](decisions/0009-scope-and-sandbox.md), proposed), it will likely take longer. Each milestone should end with something that runs and can be shown.
 
 The milestones and their goals come from the original plan. The task lists and "done when" checks under each one are **proposed** and will change as we learn.
 
@@ -12,11 +12,13 @@ The milestones and their goals come from the original plan. The task lists and "
 | --- | --- | --- |
 | 0. Docs and design | Now | Mostly done: licence and ADR 0002 still open |
 | 1. Proxy and logging | 1-2 | In progress: works in front of one server |
-| 2. Allow-lists and secrets | 3-4 | Started early: allow-list and path rules for one agent |
-| 3. WASM rule plugins | 5-6 | Not started |
+| 2. Allow-lists, approvals and secrets | 3-4 | Started early: allow-list and path rules for one agent |
+| 3. Sandbox and WASM rule plugins | 5-6 | Not started |
 | 4. Replay page and launch | 7-8 | Started early: local replay page |
 
 How Naka will be shipped, and why it's self-hosted, is in [infra.md](infra.md).
+
+**Order of work** (proposed in [ADR 0009](decisions/0009-scope-and-sandbox.md), until Nikhil has reviewed it): several servers behind one Naka, then approvals, then the sandbox, then WASM rule plugins.
 
 Update this table whenever a milestone starts or finishes.
 
@@ -47,12 +49,13 @@ Proposed tasks:
 
 **Done when:** Claude can use tools from two different MCP servers through one Naka address, and every call shows up in the log.
 
-## 2. Allow-lists and secrets (weeks 3-4)
+## 2. Allow-lists, approvals and secrets (weeks 3-4)
 
-**Goal:** each agent can only call what it's allowed, and never sees a token.
+**Goal:** each agent can only call what it's allowed, a person can approve risky calls, and agents never see a token.
 
 Proposed tasks:
 
+- [ ] **Approvals (next after several servers):** a `needs_approval` call waits for a person to say yes or no, instead of being refused. The replay page shows who approved it. How the person answers (the replay page, the terminal, Slack later) is still to decide.
 - [ ] Agent identity (for example, a key per agent)
 - [ ] Per-agent allow-list of servers and tools, deny by default. Works for tools, for one agent (`[[agents]]` in `naka.toml`); servers come with milestone 1.
 - [x] Path rules: limit file tools to folders and refuse names like `.env` (done early; see the [config reference](reference/config.md))
@@ -60,13 +63,20 @@ Proposed tasks:
 - [ ] Per-agent, per-tool rate limits
 - [x] Denied calls are logged with the reason, and with the part of `naka.toml` that decided
 
-**Done when:** two agents with different allow-lists see different tools, a blocked call is refused with a clear reason, and no token appears in any agent's config or prompt.
+**Done when:** two agents with different allow-lists see different tools, a blocked call is refused with a clear reason, a held call goes through once a person approves it, and no token appears in any agent's config or prompt.
 
-## 3. WASM rule plugins (weeks 5-6)
+## 3. Sandbox and WASM rule plugins (weeks 5-6)
 
-**Goal:** anyone can add their own rules, in any language that compiles to WebAssembly.
+**Goal:** a server can be run inside a box that limits what it can touch, and anyone can add their own rules, in any language that compiles to WebAssembly.
 
-Proposed tasks:
+Proposed tasks, sandbox first ([ADR 0009](decisions/0009-scope-and-sandbox.md)):
+
+- [ ] Optional `sandbox` line per server in `naka.toml`, with the folders and network it may use. Naka writes the container command.
+- [ ] Docker first; gVisor later (Linux only)
+- [ ] A start-up warning for every server without a sandbox
+- [ ] The log and replay page show which box each call ran in, so cards can say "blocked by rule" or "blocked by box"
+
+Then the plugins ([ADR 0002](decisions/0002-policy-rules-as-wasm-plugins.md), still proposed):
 
 - [ ] Define the plugin interface: what a rule sees and what it can answer
 - [ ] Run plugins in a sandbox with time and memory limits
@@ -95,7 +105,7 @@ Proposed tasks:
 
 Not planned yet. Each needs a decision before it moves up.
 
-- Hold risky calls until a human approves them (for example, in Slack)
+- Approve held calls from Slack or a phone, not only on your own computer
 - Sign-in through an identity provider (SSO) for agents and people
 - Export the audit log to other tools (for example, OpenTelemetry or a SIEM)
 - Hiding sensitive data in results before they reach the model

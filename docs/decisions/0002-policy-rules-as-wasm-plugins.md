@@ -41,4 +41,4 @@ This is the feature that sets Naka apart from a plain proxy.
 
 - [Architecture overview](../architecture/overview.md)
 - [Security model](../architecture/security-model.md)
-- [Roadmap: milestone 3](../roadmap.md#3-wasm-rule-plugins-weeks-5-6)
+- [Roadmap: milestone 3](../roadmap.md#3-sandbox-and-wasm-rule-plugins-weeks-5-6)

@@ -57,10 +57,10 @@ For every tool call, Naka will eventually:
 | Works now | Still planned |
 | --- | --- |
 | Naka in front of **one** MCP server, on your own computer (stdio) | Several servers behind one Naka, with merged tool lists |
-| Allow-list per agent in `naka.toml`: allowed, held for approval, or denied by default | A key per agent, so different agents get different rules |
-| Path rules: limit file tools to certain folders, and never touch names like `.env` | Secrets kept in Naka and added to upstream calls |
-| Fails closed: anything Naka can't read is refused, never passed on | Rate limits |
-| Every message logged as JSON lines in `/tmp/naka.log` | Rules as WASM plugins |
+| Allow-list per agent in `naka.toml`: allowed, held for approval (refused for now), or denied by default | Approvals: a person says yes or no to a held call |
+| Path rules: limit file tools to certain folders, and never touch names like `.env` | A key per agent, and secrets kept in Naka |
+| Fails closed: anything Naka can't read is refused, never passed on | An optional sandbox per server (Docker, later gVisor) |
+| Every message logged as JSON lines in `/tmp/naka.log` | Rate limits, and rules as WASM plugins |
 | `naka replay`: a local page showing each call, who decided, why, and which rule | Naka over HTTP, for cloud AI apps (see [shipping](docs/infra.md)) |
 
 ## Quick start
@@ -98,6 +98,8 @@ Every config key is described in the [config reference](docs/reference/config.md
 | --- | --- |
 | One address for all tools | Point every agent at Naka instead of configuring each server everywhere. |
 | Per-agent allow-lists | Agent A can read GitHub; agent B can also open pull requests. |
+| Approvals | Risky calls wait for a person to say yes, and the replay shows who did. |
+| Sandbox per server | Run a server in a box that can only see the folders and network you allow. |
 | Secrets kept out of prompts | Agents never see tokens, so a leaked prompt leaks nothing. |
 | Rate limits | Stop a looping agent at 50 calls instead of 4,000. |
 | Rules as WASM plugins | Write your own checks in any language that compiles to WebAssembly. |
@@ -123,8 +125,8 @@ A first version over roughly two months:
 | Weeks | Milestone |
 | --- | --- |
 | 1-2 | A proxy that forwards MCP calls to several servers and logs each one. **In progress:** works in front of one server. |
-| 3-4 | Per-agent allow-lists, and secrets added by the gateway. **Started early:** allow-lists and path rules work for one agent. |
-| 5-6 | Rules written as WASM plugins |
+| 3-4 | Per-agent allow-lists, approvals, and secrets added by the gateway. **Started early:** allow-lists and path rules work for one agent. |
+| 5-6 | An optional sandbox per server, then rules written as WASM plugins |
 | 7-8 | A web page that replays what an agent did, a launch post and a demo video. **Started early:** `naka replay` works locally. |
 
 Details and progress: [docs/roadmap.md](docs/roadmap.md).
