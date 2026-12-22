@@ -6,7 +6,7 @@ The mark is a road running through a checkpoint. A call comes in on the left, pa
 
 ## Files
 
-All files are plain SVG, so they stay sharp at any size. The word "naka" is drawn as shapes, so no font has to be installed.
+The logo files are plain SVG, so they stay sharp at any size. The word "naka" and the social preview text are drawn as shapes, so no font has to be installed.
 
 | File | Use it for |
 | --- | --- |
@@ -15,8 +15,16 @@ All files are plain SVG, so they stay sharp at any size. The word "naka" is draw
 | [naka-mark.svg](naka-mark.svg) | Mark alone on light backgrounds, and favicons |
 | [naka-mark-dark.svg](naka-mark-dark.svg) | Mark alone on dark backgrounds |
 | [naka-icon.svg](naka-icon.svg) | Square app icon on a dark tile (GitHub avatar, social cards) |
+| [naka-social-preview.png](naka-social-preview.png) | The repo's social preview, 1280 × 640 (see below) |
+| [naka-social-preview.svg](naka-social-preview.svg) | Source of the social preview, to edit and export again |
 
 In a GitHub README, use a `<picture>` element so the right version shows in light and dark mode, as the top of the [README](../../../README.md) does.
+
+## Social preview
+
+The social preview is the picture shown when someone shares a link to the repo, for example on X, LinkedIn or Slack. GitHub has no API for it, so a maintainer uploads it by hand: in the repo, open **Settings**, find **Social preview**, click **Edit**, then **Upload an image** and pick `naka-social-preview.png`. It only shows once the repo is public.
+
+To change it, edit `naka-social-preview.svg` and export it again as a 1280 × 640 PNG under 1 MB, keeping the text away from the edges.
 
 ## Colours
 
