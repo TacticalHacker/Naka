@@ -1,6 +1,6 @@
 # Shipping and running Naka
 
-> Status: Draft · Last updated: 2026-12-19
+> Status: Draft · Last updated: 2026-12-22
 
 How Naka gets from this repo to the people who use it, and where it runs. One part is decided: Naka is **self-hosted** ([ADR 0008](decisions/0008-self-hosted-only.md)). Everything else on this page is **Proposed**, and nothing below exists yet unless it says so.
 
@@ -22,7 +22,7 @@ The first three can come from one tool, **cargo-dist**: it builds the programs f
 ## Before the first release
 
 - [ ] **Licence.** Nobody can safely use or publish code without one. MIT or Apache-2.0 are the usual choices for a tool like this. Still open between Roshan and Nikhil.
-- [ ] **CI.** Every pull request is built, tested, linted and format-checked, so releases come from tested code.
+- [x] **CI.** Every pull request is built, tested, linted and format-checked, so releases come from tested code. This exists: [.github/workflows/ci.yml](../.github/workflows/ci.yml).
 - [ ] **Milestone 1 finished.** Several servers behind one Naka, so it's worth installing.
 - [ ] **Launch.** A five-minute quick start tested by someone new, a launch post and the Tactical Hacker video (milestone 4 in the [roadmap](roadmap.md)).
 

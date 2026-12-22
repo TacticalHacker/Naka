@@ -1,0 +1,139 @@
+# CI: format-check, lint, build and test every pull request into main, then
+# post a summary on the run's Summary page and as one comment on the PR.
+# The commands match the "Development setup" table in docs/contributing.md,
+# so passing locally and passing here mean the same thing. CI only adds
+# --locked, and --no-fail-fast for tests.
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  # Also run on main after each merge. That keeps main's own status honest,
+  # and the build cache saved on main can be reused by every pull request
+  # (a cache saved on a pull request branch is only visible to that branch).
+  push:
+    branches: [main]
+
+# Read-only by default. Only the comment job below gets more, and it never
+# runs the pull request's code.
+permissions:
+  contents: read
+
+# A new push to a pull request cancels the run still going for the old commit.
+# Runs on main are never cancelled, so every merge commit gets its own result.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    name: Format, lint, build and test
+    # One Linux job: the repo is private, so every job uses paid minutes,
+    # and a second job would repeat the toolchain setup and keep its own cache.
+    runs-on: ubuntu-latest
+    outputs:
+      summary: ${{ steps.summary.outputs.markdown }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      # Caches ~/.cargo and target/ between runs. It must come after the
+      # toolchain step, because the cache key includes the rustc version.
+      - uses: Swatinem/rust-cache@v2
+
+      # Cheapest check first, so a formatting slip fails in seconds.
+      # Each step has an id so the summary can read whether it passed.
+      - name: Format
+        id: fmt
+        run: cargo fmt --check
+
+      # --locked fails if Cargo.lock is out of date with Cargo.toml,
+      # instead of quietly updating it (like npm ci versus npm install).
+      - name: Lint
+        id: lint
+        run: cargo clippy --all-targets --locked -- -D warnings
+
+      - name: Build
+        id: build
+        run: cargo build --locked
+
+      # --no-fail-fast keeps going after one crate's tests fail, so the
+      # summary lists every failed test. tee shows the output in the log and
+      # saves a copy for the summary. shell: bash turns on pipefail, so the
+      # step still fails when cargo test fails (otherwise tee's success wins).
+      - name: Test
+        id: test
+        shell: bash
+        run: cargo test --locked --no-fail-fast 2>&1 | tee "$RUNNER_TEMP/test-output.txt"
+
+      # Runs even when a step above failed, because a red run is when the
+      # summary matters most. Skipped only when the run was cancelled.
+      - name: Summary
+        id: summary
+        if: ${{ !cancelled() }}
+        env:
+          FMT: ${{ steps.fmt.outcome }}
+          LINT: ${{ steps.lint.outcome }}
+          BUILD: ${{ steps.build.outcome }}
+          TEST: ${{ steps.test.outcome }}
+          TEST_OUTPUT: ${{ runner.temp }}/test-output.txt
+          # On a pull request, github.sha is a temporary merge commit,
+          # so name the PR's own latest commit instead.
+          SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          bash .github/scripts/ci-summary.sh > "$RUNNER_TEMP/summary.md"
+          cat "$RUNNER_TEMP/summary.md" >> "$GITHUB_STEP_SUMMARY"
+          # Hand the summary to the comment job as a job output. The random
+          # end marker means no line of the summary can end the value early.
+          eof="EOF_$(openssl rand -hex 8)"
+          {
+            echo "markdown<<$eof"
+            cat "$RUNNER_TEMP/summary.md"
+            echo "$eof"
+          } >> "$GITHUB_OUTPUT"
+
+  comment:
+    name: Comment on the pull request
+    needs: check
+    # Runs after check whether it passed or failed (!cancelled() is what lets
+    # it run after a failure). Pull requests only, and not from forks, whose
+    # token can't write anyway.
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-latest
+    # The only job that can write, and only PR comments. It doesn't check out
+    # or run the pull request's code, so that code never holds this token.
+    permissions:
+      pull-requests: write
+    steps:
+      - name: Post or update the summary comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          # Passed as a variable, never pasted into the script, so text in the
+          # summary (a test name, say) can't run as a command.
+          SUMMARY: ${{ needs.check.outputs.summary }}
+        run: |
+          if [ -z "$SUMMARY" ]; then
+            echo "The check job made no summary, so there is nothing to post."
+            exit 0
+          fi
+          # Find our earlier comment by the hidden marker it starts with
+          # (see .github/scripts/ci-summary.sh), and edit it in place.
+          id=$(gh api "repos/$REPO/issues/$PR/comments" --paginate \
+            --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- naka-ci-summary -->"))) | .id' \
+            | tail -n 1)
+          if [ -n "$id" ]; then
+            gh api --method PATCH "repos/$REPO/issues/comments/$id" -f body="$SUMMARY" > /dev/null
+            echo "Updated comment $id"
+          else
+            gh api "repos/$REPO/issues/$PR/comments" -f body="$SUMMARY" > /dev/null
+            echo "Posted a new comment"
+          fi

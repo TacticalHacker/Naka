@@ -1,6 +1,6 @@
 # Contributing
 
-> Status: Draft · Last updated: 2026-12-19
+> Status: Draft · Last updated: 2026-12-22
 
 How we work on Naka. For now the contributors are Roshan and Nikhil; this page will grow when others join.
 
@@ -47,7 +47,7 @@ You need the stable Rust toolchain ([rustup](https://rustup.rs/)). For the try-i
 | Lint | `cargo clippy --all-targets -- -D warnings` | No warnings |
 | Format | `cargo fmt` (or `cargo fmt --check` to only look) | No output when nothing needs changing |
 
-Run all of these before you open a pull request.
+Run all of these before you open a pull request. CI runs the same four on every pull request into `main`, and on `main` after each merge ([.github/workflows/ci.yml](../.github/workflows/ci.yml)). CI adds `--locked`, which fails if `Cargo.lock` doesn't match `Cargo.toml`, so commit `Cargo.lock` whenever you change dependencies. After each run, CI posts a summary as one comment on the pull request, edited on every push: each check's result, test counts per crate, and the names of any failed tests. The same summary is on the run's Summary page. Merge only when the CI check is green.
 
 ### Try the proxy with Claude Code
 
