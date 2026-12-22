@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 
-use crate::paths::expand_home;
+use crate::paths::{expand_home, home_dir};
 use crate::policy::AgentRule;
 
 /// Everything Naka reads from its config file.
@@ -44,7 +44,7 @@ pub struct Config {
 pub struct ServerConfig {
     pub command: String,
     /// Optional; many servers need none. A leading `~/` in an argument is
-    /// turned into your home folder, because Naka starts the server
+    /// turned into your home folder (`USERPROFILE` on Windows), because Naka starts the server
     /// directly, without a shell that would normally do that for you.
     #[serde(default)]
     pub args: Vec<String>,
@@ -54,7 +54,7 @@ impl ServerConfig {
     /// The command and its arguments, ready to start: program first, with
     /// a leading `~/` turned into the home folder in each part.
     pub fn command_line(&self) -> Vec<String> {
-        let home = std::env::var_os("HOME");
+        let home = home_dir();
         let mut parts = Vec::with_capacity(1 + self.args.len());
         parts.push(expand_arg(&self.command, home.as_deref()));
         for arg in &self.args {
@@ -362,7 +362,7 @@ mod tests {
             [[agents.path_rules]]
             tools = ["files/read_text_file"]
             arguments = ["path"]
-            allow_under = ["/work"]
+            allow_under = ["~/work"]
         "#,
         )
         .unwrap_err();
@@ -440,7 +440,13 @@ mod tests {
     #[test]
     fn expands_home_in_server_arguments() {
         let home = Some(OsStr::new("/home/ada"));
-        assert_eq!(expand_arg("~/Documents", home), "/home/ada/Documents");
+        // Built with `join` so it uses this platform's separator: on Windows
+        // the result is `/home/ada\Documents`.
+        let documents = Path::new("/home/ada").join("Documents");
+        assert_eq!(
+            expand_arg("~/Documents", home),
+            documents.display().to_string()
+        );
         assert_eq!(expand_arg("-y", home), "-y");
         assert_eq!(expand_arg("~/x", None), "~/x");
     }

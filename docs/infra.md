@@ -44,7 +44,7 @@ Both are planned for after milestone 1. Because Naka is self-hosted, each team r
 ## What stays private
 
 - Naka only sees **tool calls and their results**. The conversation with the AI, and the user's prompts, never pass through Naka.
-- Tool results can still hold private data: file contents, tickets, mail. The log (`/tmp/naka.log` today) keeps them, so it stays on the machine running Naka. The replay page only listens on `127.0.0.1`.
+- Tool results can still hold private data: file contents, tickets, mail. The log (`/tmp/naka.log` today, `%TEMP%\naka.log` on Windows) keeps them, so it stays on the machine running Naka. The replay page only listens on `127.0.0.1`.
 - Being self-hosted means none of this ever reaches Tactical Hacker.
 
 ## Related

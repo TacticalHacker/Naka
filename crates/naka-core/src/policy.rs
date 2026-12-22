@@ -179,6 +179,18 @@ pub fn check_call(
 mod tests {
     use super::*;
 
+    /// A folder that counts as a full path on this platform, and one outside
+    /// it. `/work` has no drive letter, so on Windows it isn't a full path.
+    /// `if cfg!(..)` works inside a `const`, because it is decided while
+    /// compiling.
+    const WORK: &str = if cfg!(windows) { r"C:\work" } else { "/work" };
+    const OUTSIDE: &str = if cfg!(windows) { r"C:\etc" } else { "/etc" };
+
+    /// `WORK` joined with `name`, as text, for a tool call's arguments.
+    fn in_work(name: &str) -> String {
+        std::path::Path::new(WORK).join(name).display().to_string()
+    }
+
     /// A small rule set shared by the tests below.
     fn rules() -> Vec<AgentRule> {
         vec![AgentRule {
@@ -188,7 +200,7 @@ mod tests {
             path_rules: vec![PathRule {
                 tools: vec!["list_directory".to_string()],
                 arguments: vec!["path".to_string()],
-                allow_under: vec!["/work".to_string()],
+                allow_under: vec![WORK.to_string()],
                 deny_names: vec![],
             }],
         }]
@@ -233,8 +245,8 @@ mod tests {
 
     #[test]
     fn check_call_applies_path_rules_to_allowed_tools() {
-        let inside = serde_json::json!({ "path": "/work/notes" });
-        let outside = serde_json::json!({ "path": "/etc" });
+        let inside = serde_json::json!({ "path": in_work("notes") });
+        let outside = serde_json::json!({ "path": OUTSIDE });
         let allowed = check_call(&rules(), "claude", "list_directory", &inside).unwrap();
         assert_eq!(allowed.decision, Decision::Allow);
         assert_eq!(
@@ -250,7 +262,7 @@ mod tests {
     #[test]
     fn check_call_keeps_name_decisions() {
         // A tool that isn't allowed stays denied, whatever its arguments.
-        let args = serde_json::json!({ "path": "/work/notes" });
+        let args = serde_json::json!({ "path": in_work("notes") });
         let ruling = check_call(&rules(), "claude", "read_text_file", &args).unwrap();
         assert!(matches!(ruling.decision, Decision::Deny { .. }));
         assert!(ruling.rule.contains("not listed"), "{}", ruling.rule);
