@@ -33,7 +33,8 @@ Claude Code users get the same approach from the `rust-learning` skill in `.clau
 | `AGENTS.md` | This file. |
 | `CLAUDE.md` | Points Claude Code to this file. |
 | `.claude/skills/rust-learning/` | Claude Code skill that applies the Learning mode section above. |
-| `.github/workflows/ci.yml` | CI. On every pull request into `main`, and on `main` after each merge, runs `cargo fmt --check`, clippy with `-D warnings`, `cargo build` and `cargo test`. |
+| `.github/workflows/ci.yml` | CI. On every pull request into `main`, and on `main` after each merge, runs `cargo fmt --check`, clippy with `-D warnings`, `cargo build` and `cargo test`, then posts a summary on the run page and as one comment on the PR. Only the comment job can write, and it doesn't run the PR's code. |
+| `.github/scripts/ci-summary.sh` | Turns the CI step results and `cargo test` output into that Markdown summary. Can be run locally; see the comment at its top. |
 | `Cargo.toml` | Cargo workspace. Every folder in `crates/` is a member. |
 | `crates/naka/` | The `naka` program. Only reads the command line and config, then calls `naka-core`. Keep it thin. |
 | `crates/naka-core/` | All the logic, as a library so it can be tested: `config` (reads `naka.toml`), `policy` (allow, deny or hold), `paths` (rules on file paths in a call), `gate` (judges one message), `proxy` (stdio plumbing), `message_log` (one JSON line per message), `replay` (the `naka replay` page, whose HTML is in `assets/replay.html`), plus `audit` and `info`. |
