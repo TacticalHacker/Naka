@@ -13,6 +13,8 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use naka_core::config::Config;
+use naka_core::logger::Logger;
+use naka_core::message_log::now_ms;
 use naka_core::proxy::Proxy;
 use naka_core::replay;
 
@@ -87,22 +89,32 @@ async fn main() -> ExitCode {
         return ExitCode::from(2);
     };
 
+    // One logger for this run. Its run id is the time Naka started, which
+    // is also the session number in the message log and the replay page.
+    let logger = Logger::new(now_ms());
+
     // Check the whole config before starting anything, and refuse to run
-    // with a clear message if it's wrong (ADR 0007). `eprintln!` writes to
+    // with a clear message if it's wrong (ADR 0007). The logger writes to
     // stderr: stdout belongs to the MCP messages.
     let config = match Config::load(Path::new(config_path)) {
         Ok(config) => config,
         Err(e) => {
-            eprintln!("naka: {e}");
+            logger.error("naka.config.failed", &format!("[{e}]"));
             return ExitCode::from(2);
         }
     };
 
-    let proxy = Proxy::new(config, AGENT, PathBuf::from(config_path), log_path());
+    let proxy = Proxy::new(
+        config,
+        AGENT,
+        PathBuf::from(config_path),
+        log_path(),
+        logger.clone(),
+    );
     match proxy.run().await {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("naka: {e}");
+            logger.error("naka.proxy.failed", &format!("[{e}]"));
             ExitCode::FAILURE
         }
     }

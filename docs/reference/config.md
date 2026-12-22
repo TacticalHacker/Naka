@@ -31,7 +31,7 @@ Then it starts each server, in server ID order, and asks for its tools. It refus
 
 | Key | Type | Required | Meaning |
 | --- | --- | --- | --- |
-| `command` | string | Yes | The program to run, such as `npx`. On Windows, a name with no extension is also looked for with each extension in `PATHEXT`, so `npx` finds `npx.cmd`. |
+| `command` | string | Yes | The program to run, such as `pnpm`. On Windows, a name with no extension is also looked for with each extension in `PATHEXT`, so `pnpm` finds `pnpm.cmd`. |
 | `args` | list of strings | No (default empty) | Its arguments. A leading `~/` (or a lone `~`) is turned into your home folder, since Naka runs the program directly, without a shell to do it. The home folder is `HOME`, or `USERPROFILE` on Windows, where `~\` works too. |
 
 Each server runs as Naka's child program, with Naka's environment, and stops when Naka stops.
@@ -40,12 +40,12 @@ Example:
 
 ```toml
 [servers.files]
-command = "npx"
-args = ["-y", "@modelcontextprotocol/server-filesystem", "~/Documents"]
+command = "pnpm"
+args = ["dlx", "@modelcontextprotocol/server-filesystem", "~/Documents"]
 
 [servers.memory]
-command = "npx"
-args = ["-y", "@modelcontextprotocol/server-memory"]
+command = "pnpm"
+args = ["dlx", "@modelcontextprotocol/server-memory"]
 ```
 
 ## `[[agents]]`

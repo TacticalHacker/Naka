@@ -38,7 +38,7 @@ The points below are **proposed** and will be confirmed as the code grows.
 
 ## Development setup
 
-You need the stable Rust toolchain ([rustup](https://rustup.rs/)). For the try-it step you also need Node.js, because the example MCP server runs with `npx`.
+You need the stable Rust toolchain ([rustup](https://rustup.rs/)). For the try-it step you also need Node.js, because the example MCP servers run with `pnpm dlx` ([install pnpm](https://pnpm.io/installation)).
 
 | To | Run | You should see |
 | --- | --- | --- |
@@ -74,7 +74,7 @@ Naka builds, tests and runs natively on Windows, from Command Prompt or PowerShe
 | --- | --- | --- |
 | Log file | `/tmp/naka.log` | `%TEMP%\naka.log`, usually `C:\Users\<you>\AppData\Local\Temp\naka.log` |
 | `~` in the config | `HOME` | `USERPROFILE`, such as `C:\Users\<you>` (then `HOME` if that's missing) |
-| A server `command` like `npx` | Found in `PATH` | Found in `PATH` with each extension in `PATHEXT`, so `npx` finds `npx.cmd` |
+| A server `command` like `pnpm` | Found in `PATH` | Found in `PATH` with each extension in `PATHEXT`, so `pnpm` finds `pnpm.cmd` |
 | `allow_under` | `/...` or `~/...` | `C:\...`, `C:/...`, `~/...` or `~\...`. A path with no drive, like `\work`, is refused. |
 
 The try-it steps in Command Prompt:

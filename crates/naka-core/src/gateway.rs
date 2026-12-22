@@ -262,17 +262,19 @@ impl Gateway {
             return vec![Step::Log(kept)];
         }
 
-        // Otherwise it's an answer. Which call is it for?
-        // `and_then` chains two lookups that might each find nothing.
-        let call_id = msg["id"].as_u64();
-        let Some(pending) = call_id.and_then(|n| self.pending.remove(&n)) else {
+        // Otherwise it's an answer. Which call is it for? Naka's call numbers
+        // are whole numbers, so anything else isn't one of ours.
+        let pending = match msg["id"].as_u64() {
+            Some(call_id) => self.pending.remove(&call_id).map(|p| (call_id, p)),
+            None => None,
+        };
+        let Some((call_id, pending)) = pending else {
             kept.reason = Some("an answer to a call Naka isn't waiting for".to_string());
             return vec![Step::Log(kept)];
         };
         if pending.server != server {
             // Another server answered with this number. Put the call back
             // for the right server, and drop this answer.
-            let call_id = call_id.expect("found above");
             self.pending.insert(call_id, pending);
             kept.reason = Some("an answer to a call sent to another server".to_string());
             return vec![Step::Log(kept)];
@@ -286,8 +288,13 @@ impl Gateway {
         let mut record = Record::new(Direction::ServerToAgent, reply.clone());
         record.server = Some(server.to_string());
         record.tool = Some(pending.tool);
-        record.call_id = call_id;
+        record.call_id = Some(call_id);
         vec![Step::Log(record), Step::ToAgent(reply)]
+    }
+
+    /// Whether any forwarded call is still waiting for its answer.
+    pub fn has_waiting_calls(&self) -> bool {
+        !self.pending.is_empty()
     }
 
     /// A server's process has ended: every call still waiting on it gets an
@@ -526,7 +533,9 @@ mod tests {
     fn answers_waiting_calls_when_a_server_stops() {
         let mut gateway = gateway();
         gateway.from_agent(&call(7, "memory__read_graph"));
+        assert!(gateway.has_waiting_calls());
         let replies = to_agent(&gateway.server_closed("memory"));
+        assert!(!gateway.has_waiting_calls());
         assert_eq!(replies[0]["id"], 7);
         assert_eq!(replies[0]["result"]["isError"], true);
 
