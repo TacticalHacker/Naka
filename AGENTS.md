@@ -34,6 +34,7 @@ Claude Code users get the same approach from the `rust-learning` skill in `.clau
 | `AGENTS.md` | This file. |
 | `CLAUDE.md` | Points Claude Code to this file. |
 | `.claude/skills/rust-learning/` | Claude Code skill that applies the Learning mode section above. |
+| `.claude/skills/run-replay/` | Claude Code skill that starts, checks, opens and stops the `naka replay` page. Its `scripts/summarise.py` prints what the page shows, without message contents. |
 | `.github/workflows/ci.yml` | CI. On every pull request into `main`, and on `main` after each merge, runs `cargo fmt --check`, clippy with `-D warnings`, `cargo build` and `cargo test`, then posts a summary on the run page and as one comment on the PR. Only the comment job can write, and it doesn't run the PR's code. |
 | `.github/scripts/ci-summary.sh` | Turns the CI step results and `cargo test` output into that Markdown summary. Can be run locally; see the comment at its top. |
 | `Cargo.toml` | Cargo workspace. Every folder in `crates/` is a member. |

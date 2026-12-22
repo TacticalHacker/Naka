@@ -153,11 +153,17 @@ pub struct Call {
 /// Reads the log text and builds the replay. Doesn't touch the disk, so
 /// tests can hand it a string.
 pub fn build_replay(log_text: &str) -> Replay {
+    // Runs in the order the log first mentions them.
     let mut sessions: Vec<Session> = Vec::new();
-    // Calls still waiting for their answer, in the session being built:
-    // pairing key (see `pair_key`) -> where the call sits in that session's
-    // `events`. `HashMap` is Java's HashMap or a JS `Map`.
-    let mut waiting: HashMap<String, usize> = HashMap::new();
+    // Session number -> where that run sits in `sessions`. `HashMap` is
+    // Java's HashMap or a JS `Map`.
+    let mut position: HashMap<u64, usize> = HashMap::new();
+    // Calls still waiting for their answer, one map per run, in the same
+    // order as `sessions`: pairing key (see `pair_key`) -> where the call
+    // sits in that run's `events`. Each run needs its own, because every
+    // run numbers its calls from 1. The maps live here rather than in
+    // `Session` so they don't end up in the JSON sent to the page.
+    let mut waiting: Vec<HashMap<String, usize>> = Vec::new();
     let mut skipped_lines = 0;
 
     for line in log_text.lines() {
@@ -170,23 +176,30 @@ pub fn build_replay(log_text: &str) -> Replay {
             continue;
         };
 
-        // A new session number means a new run of Naka. Start a new group,
-        // and forget calls that never got an answer in the old one.
-        // `last()` returns an Option, and `map` reaches inside it: "the id of
-        // the last session, if there is one".
-        if sessions.last().map(|s| s.id) != Some(entry.session) {
+        // Each session number is one run of Naka. Runs that write to the
+        // log at the same time mix their lines, so a line joins its run by
+        // number, wherever that run's earlier lines were.
+        //
+        // `entry(id)` looks the key up once and gives back a slot that is
+        // either filled or empty, like Java's `computeIfAbsent`. The closure
+        // in `or_insert_with` runs only for a number we haven't seen: it
+        // starts a new run and returns its position. `or_insert_with` hands
+        // back a reference into the map; `*` copies the number out, so the
+        // map isn't borrowed past this line. The closure can push to
+        // `sessions` and `waiting` because it borrows only those two, not
+        // `position`.
+        let id = entry.session;
+        let index = *position.entry(id).or_insert_with(|| {
             // `..Session::default()` fills every field we don't name with its
             // default: None for the Options, an empty Vec for events.
             sessions.push(Session {
-                id: entry.session,
+                id,
                 ..Session::default()
             });
-            waiting.clear();
-        }
-        // We just made sure there's at least one session, so `expect` can't
-        // fail here.
-        let session = sessions.last_mut().expect("a session exists");
-        add_entry(session, &mut waiting, entry);
+            waiting.push(HashMap::new());
+            sessions.len() - 1
+        });
+        add_entry(&mut sessions[index], &mut waiting[index], entry);
     }
 
     // Newest run first, so the latest is what you see when the page opens.
@@ -624,6 +637,116 @@ mod tests {
         };
         assert_eq!(memory.server.as_deref(), Some("memory"));
         assert_eq!(memory.response_at_ms, Some(4));
+    }
+
+    #[test]
+    fn keeps_interleaved_runs_apart() {
+        // Two runs of Naka writing to the same log at once: run 100 starts
+        // and makes a call, run 200 starts and makes its own call 1, then
+        // run 100's answer arrives.
+        let log = [
+            line(
+                100,
+                1,
+                "session_start",
+                "",
+                r#"{"agent":"claude","servers":[{"id":"files","command":"npx fs","tools":14},{"id":"memory","command":"npx mem","tools":9}]}"#,
+            ),
+            line(
+                100,
+                2,
+                "agent_to_naka",
+                "",
+                r#"{"id":0,"method":"initialize","params":{"clientInfo":{"name":"claude-code","version":"2.1"}}}"#,
+            ),
+            line(100, 3, "naka_to_agent", "", r#"{"id":0,"result":{}}"#),
+            line(
+                100,
+                4,
+                "agent_to_server",
+                r#","server":"files","tool":"list_directory","call_id":1"#,
+                r#"{"id":2,"method":"tools/call","params":{"name":"files__list_directory"}}"#,
+            ),
+            line(
+                200,
+                5,
+                "session_start",
+                "",
+                r#"{"agent":"reviewer","servers":[{"id":"memory","command":"npx mem","tools":9}]}"#,
+            ),
+            line(
+                200,
+                6,
+                "agent_to_naka",
+                "",
+                r#"{"id":0,"method":"initialize"}"#,
+            ),
+            line(200, 7, "naka_to_agent", "", r#"{"id":0,"result":{}}"#),
+            // One more message than run 100 sent, so run 200's call sits at
+            // a different place in its events than run 100's call does. A
+            // map shared by both runs would then send run 100's answer to
+            // the wrong place.
+            line(
+                200,
+                8,
+                "agent_to_naka",
+                "",
+                r#"{"method":"notifications/initialized"}"#,
+            ),
+            // Run 200 numbers its calls from 1 too. This one gets no answer.
+            line(
+                200,
+                9,
+                "agent_to_server",
+                r#","server":"memory","tool":"read_graph","call_id":1"#,
+                r#"{"id":2,"method":"tools/call","params":{"name":"memory__read_graph"}}"#,
+            ),
+            // Run 100's answer, after run 200's lines.
+            line(
+                100,
+                10,
+                "server_to_agent",
+                r#","server":"files","call_id":1"#,
+                r#"{"id":2,"result":{"content":[]}}"#,
+            ),
+        ]
+        .join("\n");
+
+        let replay = build_replay(&log);
+        // One session per run, newest first.
+        let ids: Vec<u64> = replay.sessions.iter().map(|s| s.id).collect();
+        assert_eq!(ids, [200, 100]);
+
+        // Every tool call in a session, skipping plain messages.
+        fn calls(session: &Session) -> Vec<&Call> {
+            session
+                .events
+                .iter()
+                .filter_map(|event| match event {
+                    Event::Call(call) => Some(call),
+                    Event::Message { .. } => None,
+                })
+                .collect()
+        }
+
+        let first = &replay.sessions[1];
+        assert_eq!(first.agent.as_deref(), Some("claude"));
+        let servers: Vec<&str> = first.servers.iter().map(|s| s.id.as_str()).collect();
+        assert_eq!(servers, ["files", "memory"]);
+        assert_eq!(first.client.as_deref(), Some("claude-code 2.1"));
+        let first_calls = calls(first);
+        assert_eq!(first_calls.len(), 1);
+        assert_eq!(first_calls[0].tool, "list_directory");
+        assert_eq!(first_calls[0].response_at_ms, Some(10));
+
+        let second = &replay.sessions[0];
+        assert_eq!(second.agent.as_deref(), Some("reviewer"));
+        assert_eq!(second.servers.len(), 1);
+        let second_calls = calls(second);
+        assert_eq!(second_calls.len(), 1);
+        assert_eq!(second_calls[0].tool, "read_graph");
+        // Run 100's answer didn't land on run 200's call 1.
+        assert!(second_calls[0].response.is_none());
     }
 
     #[test]
