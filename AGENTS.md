@@ -46,6 +46,7 @@ Claude Code users get the same approach from the `rust-learning` skill in `.clau
 | `docs/decisions/` | Decision records (ADRs). Accepted ones are binding. |
 | `docs/glossary.md` | Project vocabulary. Use these terms. |
 | `docs/contributing.md` | Branching, commits, review, code style. |
+| `docs/assets/logo/` | The Naka logo as SVG files, with a short guide to using it. |
 
 When code is added, update this map in the same pull request.
 

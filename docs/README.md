@@ -14,8 +14,8 @@ This folder is the long-term memory of the project. It is written for people fir
 | [decisions/](decisions/README.md) | Decision records (ADRs): one file per big choice, never rewritten | When a big choice is made |
 | [glossary.md](glossary.md) | Words used across the project | When a new term appears |
 | [contributing.md](contributing.md) | How we branch, review, commit and keep docs current | Rarely |
-
 | [reference/config.md](reference/config.md) | Every key in `naka.toml` | Whenever a config key changes |
+| [assets/logo/](assets/logo/README.md) | The Naka logo files, colours and how to use them | Rarely |
 
 New folders are added only when there is something to put in them. Expected later: `guides/` (how to run and configure Naka), and more `reference/` pages (plugin API, log format).
 
