@@ -1,4 +1,9 @@
-# Naka
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo/naka-lockup-dark.svg">
+    <img alt="Naka" src="docs/assets/logo/naka-lockup.svg" height="64">
+  </picture>
+</h1>
 
 **A checkpoint between your AI agents and the tools they use.**
 
