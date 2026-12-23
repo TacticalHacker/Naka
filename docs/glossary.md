@@ -1,6 +1,6 @@
 # Glossary
 
-> Status: Draft · Last updated: 2026-12-21
+> Status: Draft · Last updated: 2026-12-23
 
 Words we use across Naka's code and docs. Use these terms consistently; add new ones here when they appear.
 
@@ -8,7 +8,7 @@ Words we use across Naka's code and docs. Use these terms consistently; add new 
 | --- | --- |
 | **Agent** | An AI application that calls tools: Claude, Cursor, or a custom program. In Naka, each agent has its own identity and rules. |
 | **Allow-list** | The servers and tools one agent is permitted to use. Anything not on it is denied. |
-| **Approval** | A person saying yes or no to a tool call that a rule marks `needs_approval`. Planned; today such calls are refused. |
+| **Approval** | A person saying yes or no to a tool call that a rule marks `needs_approval`. Naka asks in the agent's app; see the [config reference](reference/config.md#approvals). |
 | **Audit log** | Naka's ordered record of every tool call: who, what, inputs, decision, result, timing. |
 | **Decision** | The result of the policy check for one call: *allow* or *deny*, with a reason. |
 | **Decision record (ADR)** | A short document in [decisions/](decisions/README.md) explaining a big technical choice. |

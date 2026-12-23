@@ -11,6 +11,22 @@
 //! server. So Naka answers the start-up handshake and `tools/list` itself,
 //! and sends each tool call to the one server that owns the tool.
 //!
+//! ## Approvals
+//!
+//! A tool on an agent's `needs_approval` list doesn't run straight away.
+//! If the agent's app can show questions to the person (MCP calls this
+//! "elicitation"; Claude Code can), Naka holds the call and asks:
+//!
+//! ```text
+//! agent ── tools/call ──> Naka                 (held)
+//! agent <── elicitation/create ── Naka         "Allow this call?"
+//! agent ── answer: accept, allow = true ──> Naka
+//!                         Naka ── tools/call ──> server   (now it runs)
+//! ```
+//!
+//! A "no", a closed question, or no answer within 10 minutes refuses the
+//! call. An app that can't ask gets the refusal straight away, as before.
+//!
 //! Like `gate.rs`, this file does no reading or writing. Each method takes
 //! one message and returns a list of [`Step`]s: "send this to the agent",
 //! "send this to server X", "log this". `proxy.rs` carries the steps out.
@@ -21,17 +37,25 @@ use std::collections::{BTreeSet, HashMap};
 
 use serde_json::{Value, json};
 
+use crate::clock::Clock;
 use crate::gate::{
     INVALID_REQUEST, METHOD_NOT_FOUND, Outcome, judge_call, read_message, rpc_error_reply,
     tool_error_reply,
 };
-use crate::message_log::{Direction, Record};
+use crate::message_log::{Approval, Direction, Record};
 use crate::policy::AgentRule;
-use crate::router::ToolTable;
+use crate::router::{Route, ToolTable};
 
 /// MCP versions Naka knows. Naka only relies on parts that are the same in
 /// all of them (the handshake, `tools/list`, `tools/call`).
 const KNOWN_PROTOCOL_VERSIONS: [&str; 4] = ["2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"];
+
+/// How long a held call waits for the person before Naka refuses it.
+const APPROVAL_TIMEOUT_MS: u64 = 10 * 60 * 1000;
+
+/// Arguments longer than this are cut short in the approval question, so a
+/// large file write doesn't flood the screen. The full call is in the log.
+const MAX_SHOWN_ARGUMENTS: usize = 600;
 
 /// One thing for the proxy to do.
 ///
@@ -57,6 +81,24 @@ struct Pending {
     tool: String,
 }
 
+/// A tool call waiting for the person's OK.
+#[derive(Debug)]
+struct Held {
+    /// The agent's own line, logged again if the call goes ahead.
+    line: String,
+    /// The id the agent gave the call.
+    agent_id: Value,
+    route: Route,
+    /// The number Naka gave the call. Every log line about it carries it.
+    call_id: u64,
+    /// The rule that held it, such as `agent "claude" › needs_approval`.
+    rule: String,
+    /// The message to send the server if the person allows it.
+    forwarded: String,
+    /// When Naka asked, from the injected clock.
+    asked_at_ms: u64,
+}
+
 /// Everything Naka needs to remember while a session runs.
 ///
 /// It gets what it needs through [`Gateway::new`] rather than reading the
@@ -77,10 +119,24 @@ pub struct Gateway {
     pending: HashMap<u64, Pending>,
     /// Servers whose process has ended.
     stopped: BTreeSet<String>,
+    /// Whether the agent's app said, at start-up, that it can show the
+    /// person a question (the `elicitation` capability).
+    can_ask: bool,
+    /// Calls held for the person's OK, by the id of the question Naka sent.
+    held: HashMap<String, Held>,
+    /// Tells the time. `Box<dyn Clock>` means "some type that implements
+    /// Clock, decided when the program runs": the real clock in Naka, a fake
+    /// one in tests. Like a field typed with a Java interface.
+    clock: Box<dyn Clock>,
 }
 
 impl Gateway {
-    pub fn new(tools: ToolTable, rules: Vec<AgentRule>, agent: &str) -> Gateway {
+    pub fn new(
+        tools: ToolTable,
+        rules: Vec<AgentRule>,
+        agent: &str,
+        clock: Box<dyn Clock>,
+    ) -> Gateway {
         Gateway {
             tools,
             rules,
@@ -88,6 +144,9 @@ impl Gateway {
             next_call_id: 1,
             pending: HashMap::new(),
             stopped: BTreeSet::new(),
+            can_ask: false,
+            held: HashMap::new(),
+            clock,
         }
     }
 
@@ -119,6 +178,9 @@ impl Gateway {
         match method {
             "tools/call" if is_request => self.call_tool(line, &msg),
             "initialize" if is_request => {
+                // An app that can show the person a question lists
+                // `elicitation` among its capabilities.
+                self.can_ask = msg["params"]["capabilities"]["elicitation"].is_object();
                 let reply = initialize_reply(&id, &msg["params"]["protocolVersion"]);
                 answer(Record::new(Direction::AgentToNaka, line), reply)
             }
@@ -149,8 +211,26 @@ impl Gateway {
                 let reply = rpc_error_reply(&id, INVALID_REQUEST, "message has no method");
                 answer(blocked, reply)
             }
-            // Notifications (no id), and answers to requests (Naka never
-            // sends the agent any): nothing to send back, only log it.
+            // The agent gave up on a call. If it was waiting for the
+            // person, take the question back.
+            "notifications/cancelled" if !is_request => {
+                let mut steps = vec![Step::Log(Record::new(Direction::AgentToNaka, line))];
+                let cancelled = &msg["params"]["requestId"];
+                let mut question = None;
+                for (id, held) in &self.held {
+                    if held.agent_id == *cancelled {
+                        question = Some(id.clone());
+                    }
+                }
+                if let Some(question) = question {
+                    steps.extend(self.withdraw(&question, "the agent cancelled the call"));
+                }
+                steps
+            }
+            // An answer from the agent's app. The only questions Naka asks
+            // it are approvals.
+            "" if is_request => self.approval_answered(line, &msg),
+            // Notifications (no id): nothing to send back, only log it.
             _ => vec![Step::Log(Record::new(Direction::AgentToNaka, line))],
         }
     }
@@ -161,6 +241,17 @@ impl Gateway {
             Ok(pass) => pass,
             Err(refusal) => {
                 let refusal = *refusal;
+                // A call that needs approval waits for the person, if the
+                // agent's app can ask them. `if let ... &&` checks the
+                // pattern and the conditions together (a "let chain").
+                if refusal.outcome == Outcome::Held
+                    && self.can_ask
+                    && let Some(route) = &refusal.route
+                    && !self.stopped.contains(&route.server)
+                {
+                    let rule = refusal.rule.clone().unwrap_or_default();
+                    return self.hold(line, msg, route.clone(), rule);
+                }
                 let mut blocked = Record::new(Direction::Blocked, line);
                 blocked.outcome = Some(refusal.outcome);
                 blocked.reason = Some(refusal.reason);
@@ -193,37 +284,233 @@ impl Gateway {
             return answer(blocked, reply);
         }
 
+        let call_id = self.new_call_id();
+        let forwarded = forwarded_line(msg, call_id, &tool);
+        let route = Route { server, tool };
+        self.send_to_server(
+            line,
+            msg["id"].clone(),
+            route,
+            call_id,
+            pass.rule,
+            forwarded,
+        )
+    }
+
+    /// The next of Naka's own call numbers.
+    fn new_call_id(&mut self) -> u64 {
         let call_id = self.next_call_id;
         self.next_call_id += 1;
+        call_id
+    }
 
-        // What the server gets: the same message, with Naka's call number in
-        // place of the agent's id, and the tool's own name in place of
-        // `files__read_text_file`. `clone` copies the JSON so we can change it.
-        let mut forwarded = msg.clone();
-        forwarded["id"] = json!(call_id);
-        forwarded["params"]["name"] = json!(tool);
-
+    /// Sends a judged call to its server and remembers it until the answer
+    /// comes back.
+    fn send_to_server(
+        &mut self,
+        line: &str,
+        agent_id: Value,
+        route: Route,
+        call_id: u64,
+        rule: String,
+        forwarded: String,
+    ) -> Vec<Step> {
         let mut record = Record::new(Direction::AgentToServer, line);
-        record.rule = Some(pass.rule);
-        record.server = Some(server.clone());
-        record.tool = Some(tool.clone());
+        record.rule = Some(rule);
+        record.server = Some(route.server.clone());
+        record.tool = Some(route.tool.clone());
         record.call_id = Some(call_id);
 
         self.pending.insert(
             call_id,
             Pending {
-                agent_id: msg["id"].clone(),
-                server: server.clone(),
-                tool,
+                agent_id,
+                server: route.server.clone(),
+                tool: route.tool,
             },
         );
         vec![
             Step::Log(record),
             Step::ToServer {
-                server,
-                line: forwarded.to_string(),
+                server: route.server,
+                line: forwarded,
             },
         ]
+    }
+
+    /// Holds a call that needs approval, and asks the person about it.
+    fn hold(&mut self, line: &str, msg: &Value, route: Route, rule: String) -> Vec<Step> {
+        let call_id = self.new_call_id();
+        // Naka's own questions use text ids, so they can never be mistaken
+        // for the numbers the agent uses for its requests.
+        let question_id = format!("naka-approval-{call_id}");
+
+        let mut record = Record::new(Direction::Blocked, line);
+        record.outcome = Some(Outcome::Held);
+        record.reason = Some("waiting for your OK".to_string());
+        record.rule = Some(rule.clone());
+        record.server = Some(route.server.clone());
+        record.tool = Some(route.tool.clone());
+        record.call_id = Some(call_id);
+
+        let question = json!({
+            "jsonrpc": "2.0",
+            "id": question_id,
+            "method": "elicitation/create",
+            "params": {
+                "message": question_text(&self.agent, &route, &msg["params"]["arguments"], &rule),
+                // The form: one tick box. The person has to tick it *and*
+                // accept, so a stray Enter on the form doesn't allow the call.
+                "requestedSchema": {
+                    "type": "object",
+                    "properties": {
+                        "allow": {
+                            "type": "boolean",
+                            "title": "Allow this call",
+                            "description": "Tick to let Naka run it",
+                            "default": false
+                        }
+                    },
+                    "required": ["allow"]
+                }
+            }
+        })
+        .to_string();
+        let mut asked = Record::new(Direction::ApprovalAsked, question.clone());
+        asked.server = Some(route.server.clone());
+        asked.tool = Some(route.tool.clone());
+        asked.call_id = Some(call_id);
+
+        let forwarded = forwarded_line(msg, call_id, &route.tool);
+        self.held.insert(
+            question_id,
+            Held {
+                line: line.to_string(),
+                agent_id: msg["id"].clone(),
+                route,
+                call_id,
+                rule,
+                forwarded,
+                asked_at_ms: self.clock.now_ms(),
+            },
+        );
+        vec![Step::Log(record), Step::Log(asked), Step::ToAgent(question)]
+    }
+
+    /// Handles the person's answer to an approval question.
+    fn approval_answered(&mut self, line: &str, msg: &Value) -> Vec<Step> {
+        let mut answered = Record::new(Direction::ApprovalAnswered, line);
+        // Naka's question ids are text; a number id can't be one of them.
+        // `remove` takes the held call out, so it's decided only once.
+        let question = msg["id"].as_str().unwrap_or("");
+        let Some(held) = self.held.remove(question) else {
+            answered.direction = Direction::AgentToNaka;
+            answered.reason = Some("an answer to a question Naka isn't waiting for".to_string());
+            return vec![Step::Log(answered)];
+        };
+        answered.server = Some(held.route.server.clone());
+        answered.tool = Some(held.route.tool.clone());
+        answered.call_id = Some(held.call_id);
+
+        // Allowed only when the person accepted the form *and* ticked the
+        // box. Anything else (decline, closing the form, an error from the
+        // app, a form with the box unticked) is a no.
+        let result = &msg["result"];
+        let allowed = result["action"] == "accept" && result["content"]["allow"] == true;
+        if !allowed {
+            let why = match result["action"].as_str() {
+                Some("decline") => "you declined it",
+                Some("cancel") => "you closed the question without answering",
+                Some("accept") => "you accepted without ticking Allow",
+                _ => "your app could not show the question",
+            };
+            answered.approval = Some(Approval::Declined);
+            answered.reason = Some(why.to_string());
+            let mut steps = vec![Step::Log(answered)];
+            steps.extend(refuse_held(
+                &held,
+                &format!("Naka did not run this call: {why}"),
+            ));
+            return steps;
+        }
+
+        answered.approval = Some(Approval::Allowed);
+        let mut steps = vec![Step::Log(answered)];
+        // The server may have stopped while the person was deciding.
+        if self.stopped.contains(&held.route.server) {
+            let text = format!(
+                "Naka could not run this call: server {} has stopped",
+                held.route.server
+            );
+            steps.extend(refuse_held(&held, &text));
+            return steps;
+        }
+        let rule = format!("{}, allowed by you", held.rule);
+        steps.extend(self.send_to_server(
+            &held.line,
+            held.agent_id,
+            held.route,
+            held.call_id,
+            rule,
+            held.forwarded,
+        ));
+        steps
+    }
+
+    /// Refuses every held call that has waited longer than the time limit.
+    /// The proxy calls this about once a second.
+    pub fn expire_held(&mut self) -> Vec<Step> {
+        let now = self.clock.now_ms();
+        let mut expired = Vec::new();
+        for (question, held) in &self.held {
+            if now.saturating_sub(held.asked_at_ms) >= APPROVAL_TIMEOUT_MS {
+                expired.push(question.clone());
+            }
+        }
+        // Oldest first, so the log reads in order.
+        expired.sort();
+        let mut steps = Vec::new();
+        for question in expired {
+            steps.extend(self.answer_held(
+                &question,
+                Approval::NoAnswer,
+                "nobody answered within 10 minutes",
+            ));
+        }
+        steps
+    }
+
+    /// Takes back a question nobody needs answered any more, and refuses its
+    /// call.
+    fn withdraw(&mut self, question: &str, why: &str) -> Vec<Step> {
+        self.answer_held(question, Approval::Withdrawn, why)
+    }
+
+    /// Ends a held call without the person's answer: refuses it, and tells
+    /// the app to take its question off the screen.
+    fn answer_held(&mut self, question: &str, approval: Approval, why: &str) -> Vec<Step> {
+        let Some(held) = self.held.remove(question) else {
+            return Vec::new();
+        };
+        let cancel = json!({
+            "jsonrpc": "2.0",
+            "method": "notifications/cancelled",
+            "params": { "requestId": question, "reason": why }
+        })
+        .to_string();
+        let mut record = Record::new(Direction::ApprovalAnswered, cancel.clone());
+        record.server = Some(held.route.server.clone());
+        record.tool = Some(held.route.tool.clone());
+        record.call_id = Some(held.call_id);
+        record.approval = Some(approval);
+        record.reason = Some(why.to_string());
+
+        let mut steps = vec![Step::Log(record), Step::ToAgent(cancel)];
+        steps.extend(refuse_held(
+            &held,
+            &format!("Naka did not run this call: {why}"),
+        ));
+        steps
     }
 
     /// Handles one line from a server.
@@ -302,6 +589,19 @@ impl Gateway {
     pub fn server_closed(&mut self, server: &str) -> Vec<Step> {
         self.stopped.insert(server.to_string());
 
+        // Held calls for this server can't run now, whatever the answer.
+        let mut questions = Vec::new();
+        for (question, held) in &self.held {
+            if held.route.server == server {
+                questions.push(question.clone());
+            }
+        }
+        questions.sort();
+        let mut withdrawn = Vec::new();
+        for question in questions {
+            withdrawn.extend(self.withdraw(&question, &format!("server {server} stopped")));
+        }
+
         // Find this server's calls first, then answer them. We can't remove
         // from the map while walking over it: the borrow checker stops that,
         // where Java would throw ConcurrentModificationException at run time.
@@ -314,7 +614,7 @@ impl Gateway {
         // Oldest call first, so the log reads in order.
         call_ids.sort();
 
-        let mut steps = Vec::new();
+        let mut steps = withdrawn;
         for call_id in call_ids {
             let Some(pending) = self.pending.remove(&call_id) else {
                 continue;
@@ -331,6 +631,49 @@ impl Gateway {
         }
         steps
     }
+}
+
+/// The message to send a server: the agent's call, with Naka's call number
+/// in place of the agent's id, and the tool's own name in place of
+/// `files__read_text_file`. `clone` copies the JSON so we can change it.
+fn forwarded_line(msg: &Value, call_id: u64, tool: &str) -> String {
+    let mut forwarded = msg.clone();
+    forwarded["id"] = json!(call_id);
+    forwarded["params"]["name"] = json!(tool);
+    forwarded.to_string()
+}
+
+/// Steps that refuse a held call: log Naka's answer and send it.
+fn refuse_held(held: &Held, text: &str) -> Vec<Step> {
+    let reply = tool_error_reply(&held.agent_id, text);
+    let mut record = Record::new(Direction::NakaToAgent, reply.clone());
+    record.server = Some(held.route.server.clone());
+    record.tool = Some(held.route.tool.clone());
+    record.call_id = Some(held.call_id);
+    vec![Step::Log(record), Step::ToAgent(reply)]
+}
+
+/// The question the person reads in their app.
+fn question_text(agent: &str, route: &Route, arguments: &Value, rule: &str) -> String {
+    let mut shown = if arguments.is_null() {
+        "(none)".to_string()
+    } else {
+        arguments.to_string()
+    };
+    // Cut by characters, not bytes: cutting a string in the middle of a
+    // multi-byte character (an emoji, say) would panic.
+    if shown.chars().count() > MAX_SHOWN_ARGUMENTS {
+        let cut: String = shown.chars().take(MAX_SHOWN_ARGUMENTS).collect();
+        shown = format!("{cut}… (cut short; the full call is in the Naka log)");
+    }
+    format!(
+        "Agent \"{agent}\" wants to run {} on server \"{}\".\n\n\
+         Arguments: {shown}\n\n\
+         Your naka.toml says this needs your OK ({rule}). \
+         Tick Allow and accept to run it, or decline to refuse it. \
+         Naka refuses it if nobody answers within 10 minutes.",
+        route.tool, route.server
+    )
 }
 
 /// Steps for a message Naka answers itself: log what came in, log the
@@ -370,10 +713,32 @@ fn initialize_reply(id: &Value, asked_version: &Value) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::cell::Cell;
+    use std::rc::Rc;
+
+    /// A clock a test can move by hand.
+    ///
+    /// The gateway owns its clock, but the test still needs to change the
+    /// time afterwards. `Rc<Cell<u64>>` is a number two owners can share
+    /// (`Rc`, "reference counted") and change through a shared reference
+    /// (`Cell`). Cloning the `Rc` copies the pointer, not the number, so the
+    /// test and the gateway see the same time.
+    #[derive(Clone)]
+    struct FakeClock(Rc<Cell<u64>>);
+
+    impl Clock for FakeClock {
+        fn now_ms(&self) -> u64 {
+            self.0.get()
+        }
+    }
 
     /// Two servers, `files` and `memory`, and rules that allow one tool on
-    /// each and nothing else.
+    /// each, hold `memory/create_entities` for approval, and refuse the rest.
     fn gateway() -> Gateway {
+        gateway_with_clock(FakeClock(Rc::new(Cell::new(0))))
+    }
+
+    fn gateway_with_clock(clock: FakeClock) -> Gateway {
         let mut tools = ToolTable::new();
         tools
             .add_server(
@@ -385,7 +750,13 @@ mod tests {
             )
             .unwrap();
         tools
-            .add_server("memory", &[json!({ "name": "read_graph" })])
+            .add_server(
+                "memory",
+                &[
+                    json!({ "name": "read_graph" }),
+                    json!({ "name": "create_entities" }),
+                ],
+            )
             .unwrap();
         let rules = vec![AgentRule {
             agent: "claude".to_string(),
@@ -393,10 +764,21 @@ mod tests {
                 "files/read_text_file".to_string(),
                 "memory/read_graph".to_string(),
             ],
-            needs_approval: vec![],
+            needs_approval: vec!["memory/create_entities".to_string()],
             path_rules: vec![],
         }];
-        Gateway::new(tools, rules, "claude")
+        Gateway::new(tools, rules, "claude", Box::new(clock))
+    }
+
+    /// The handshake from an app that can show questions to the person.
+    fn start_with_questions(gateway: &mut Gateway) {
+        let line = r#"{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{"elicitation":{}}}}"#;
+        gateway.from_agent(line);
+    }
+
+    /// The person's answer to Naka's question `question`.
+    fn answer_with(question: &str, result: Value) -> String {
+        json!({ "jsonrpc": "2.0", "id": question, "result": result }).to_string()
     }
 
     fn call(id: u64, tool: &str) -> String {
@@ -461,7 +843,8 @@ mod tests {
             [
                 "files__read_text_file",
                 "files__write_file",
-                "memory__read_graph"
+                "memory__read_graph",
+                "memory__create_entities"
             ]
         );
     }
@@ -560,5 +943,108 @@ mod tests {
         let steps = gateway.from_agent(line);
         assert_eq!(steps.len(), 1);
         assert!(matches!(steps[0], Step::Log(_)));
+    }
+
+    #[test]
+    fn refuses_a_held_call_when_the_app_cannot_ask() {
+        let mut gateway = gateway();
+        // No `elicitation` in this handshake.
+        let steps = gateway.from_agent(&call(5, "memory__create_entities"));
+        assert!(to_servers(&steps).is_empty());
+        let text = to_agent(&steps)[0]["result"]["content"][0]["text"].clone();
+        assert!(text.as_str().unwrap().contains("holding"), "{text}");
+    }
+
+    #[test]
+    fn asks_and_runs_a_held_call_once_allowed() {
+        let mut gateway = gateway();
+        start_with_questions(&mut gateway);
+
+        let steps = gateway.from_agent(&call(5, "memory__create_entities"));
+        assert!(to_servers(&steps).is_empty(), "nothing runs before the OK");
+        let question = &to_agent(&steps)[0];
+        assert_eq!(question["method"], "elicitation/create");
+        let message = question["params"]["message"].as_str().unwrap();
+        assert!(message.contains("create_entities"), "{message}");
+
+        let id = question["id"].as_str().unwrap();
+        let yes = answer_with(
+            id,
+            json!({ "action": "accept", "content": { "allow": true } }),
+        );
+        let steps = gateway.from_agent(&yes);
+        let sent = to_servers(&steps);
+        assert_eq!(sent[0].0, "memory");
+        assert_eq!(sent[0].1["params"]["name"], "create_entities");
+
+        // The server's answer goes back to the agent under its own id.
+        let call_id = sent[0].1["id"].as_u64().unwrap();
+        let done = json!({ "jsonrpc": "2.0", "id": call_id, "result": {} }).to_string();
+        assert_eq!(to_agent(&gateway.from_server("memory", &done))[0]["id"], 5);
+    }
+
+    #[test]
+    fn a_no_or_an_unticked_box_refuses_the_call() {
+        let answers = [
+            json!({ "action": "decline" }),
+            json!({ "action": "cancel" }),
+            json!({ "action": "accept", "content": { "allow": false } }),
+        ];
+        for result in answers {
+            let mut gateway = gateway();
+            start_with_questions(&mut gateway);
+            let steps = gateway.from_agent(&call(5, "memory__create_entities"));
+            let id = to_agent(&steps)[0]["id"].as_str().unwrap().to_string();
+
+            let steps = gateway.from_agent(&answer_with(&id, result));
+            assert!(to_servers(&steps).is_empty());
+            let reply = &to_agent(&steps)[0];
+            assert_eq!(reply["id"], 5);
+            assert_eq!(reply["result"]["isError"], true);
+        }
+    }
+
+    #[test]
+    fn refuses_a_held_call_after_ten_minutes() {
+        let clock = FakeClock(Rc::new(Cell::new(1_000)));
+        let mut gateway = gateway_with_clock(clock.clone());
+        start_with_questions(&mut gateway);
+        gateway.from_agent(&call(5, "memory__create_entities"));
+
+        clock.0.set(1_000 + APPROVAL_TIMEOUT_MS - 1);
+        assert!(gateway.expire_held().is_empty(), "not yet");
+
+        clock.0.set(1_000 + APPROVAL_TIMEOUT_MS);
+        let replies = to_agent(&gateway.expire_held());
+        // First the question is taken back, then the call is refused.
+        assert_eq!(replies[0]["method"], "notifications/cancelled");
+        assert_eq!(replies[1]["id"], 5);
+        assert_eq!(replies[1]["result"]["isError"], true);
+    }
+
+    #[test]
+    fn an_answer_counts_only_once() {
+        let mut gateway = gateway();
+        start_with_questions(&mut gateway);
+        let steps = gateway.from_agent(&call(5, "memory__create_entities"));
+        let id = to_agent(&steps)[0]["id"].as_str().unwrap().to_string();
+        let yes = answer_with(
+            &id,
+            json!({ "action": "accept", "content": { "allow": true } }),
+        );
+        assert_eq!(to_servers(&gateway.from_agent(&yes)).len(), 1);
+        assert!(to_servers(&gateway.from_agent(&yes)).is_empty());
+    }
+
+    #[test]
+    fn takes_the_question_back_when_the_agent_cancels() {
+        let mut gateway = gateway();
+        start_with_questions(&mut gateway);
+        gateway.from_agent(&call(5, "memory__create_entities"));
+        let cancel =
+            r#"{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":5}}"#;
+        let replies = to_agent(&gateway.from_agent(cancel));
+        assert_eq!(replies[0]["method"], "notifications/cancelled");
+        assert_eq!(replies[0]["params"]["requestId"], "naka-approval-1");
     }
 }

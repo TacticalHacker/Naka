@@ -12,7 +12,7 @@ Naka is a small gateway, written in Rust, that sits between AI agents (Claude, C
 > In India, a *naka* is a roadside checkpoint. Every vehicle stops, shows its papers, and is waved through or turned back. That is the whole idea.
 
 > [!NOTE]
-> **Naka is early.** It already works in front of several MCP servers at once on your own computer: your agent sees one list of tools, every call is checked against your rules, and everything shows up on a replay page. Approvals, agent keys, secrets and plugins are still being built. See [what works today](#what-works-today).
+> **Naka is early.** It already works in front of several MCP servers at once on your own computer: your agent sees one list of tools, every call is checked against your rules, and everything shows up on a replay page. Calls that need your OK wait for you to allow them in Claude Code. Agent keys, secrets and plugins are still being built. See [what works today](#what-works-today).
 
 ---
 
@@ -56,8 +56,9 @@ For every tool call, Naka will eventually:
 
 | Works now | Still planned |
 | --- | --- |
-| Several MCP servers behind one Naka, on your own computer (stdio): one merged tool list, each call sent to the server that owns the tool | Approvals: a person says yes or no to a held call |
-| Allow-list per agent in `naka.toml`: allowed, held for approval (refused for now), or denied by default | Naka over HTTP, for cloud AI apps (see [shipping](docs/infra.md)) |
+| Several MCP servers behind one Naka, on your own computer (stdio): one merged tool list, each call sent to the server that owns the tool | Naka over HTTP, for cloud AI apps (see [shipping](docs/infra.md)) |
+| Allow-list per agent in `naka.toml`: allowed, held for your OK, or denied by default | Approving from somewhere other than the agent's app, such as Slack |
+| Approvals: a held call waits while Naka asks you in Claude Code; you allow it or it's refused | |
 | Path rules: limit file tools to certain folders, and never touch names like `.env` | A key per agent, and secrets kept in Naka |
 | Fails closed: anything Naka can't read is refused, never passed on | An optional sandbox per server (Docker, later gVisor) |
 | Every message logged as JSON lines in `/tmp/naka.log` (`%TEMP%\naka.log` on Windows) | Rate limits, and rules as WASM plugins |
@@ -84,7 +85,7 @@ You need [Rust](https://rustup.rs/), Node.js with [pnpm](https://pnpm.io/install
    cargo run -p naka -- replay
    ```
    Then open http://127.0.0.1:7878.
-5. **Start `claude` in this folder** and ask it to use the naka tools. Claude sees every tool as `<server>__<tool>`, such as `files__read_text_file` and `memory__read_graph`. Try listing a folder in `~/Documents/Workspace` (allowed), reading a file somewhere else in Documents (denied: outside the folder), reading a `.env` file (denied: on the deny list), reading the notes graph (allowed, from the other server), or saving a note (held for approval). Each call shows up on the replay page, saying which server it was for, who decided, why, and which line of `naka.toml` decided it.
+5. **Start `claude` in this folder** and ask it to use the naka tools. Claude sees every tool as `<server>__<tool>`, such as `files__read_text_file` and `memory__read_graph`. Try listing a folder in `~/Documents/Workspace` (allowed), reading a file somewhere else in Documents (denied: outside the folder), reading a `.env` file (denied: on the deny list), reading the notes graph (allowed, from the other server), or saving a note (held: Claude Code asks you whether to allow it). Each call shows up on the replay page, saying which server it was for, who decided, why, and which line of `naka.toml` decided it.
 
 ### On Windows
 
@@ -151,7 +152,7 @@ A first version over roughly two months:
 | Weeks | Milestone |
 | --- | --- |
 | 1-2 | A proxy that forwards MCP calls to several servers and logs each one. **Mostly done:** works over stdio; HTTP later. |
-| 3-4 | Per-agent allow-lists, approvals, and secrets added by the gateway. **Started early:** allow-lists and path rules work for one agent. |
+| 3-4 | Per-agent allow-lists, approvals, and secrets added by the gateway. **Started early:** allow-lists, path rules and approvals work for one agent. |
 | 5-6 | An optional sandbox per server, then rules written as WASM plugins |
 | 7-8 | A web page that replays what an agent did, a launch post and a demo video. **Started early:** `naka replay` works locally. |
 

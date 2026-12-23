@@ -39,8 +39,9 @@ allowed_tools = [
     "memory/open_nodes",
 ]
 
-# Optional. Tools that need a human's OK. For now Naka refuses these with a
-# "holding this call" message; real approvals come in a later milestone.
+# Optional. Tools that need your OK. Naka holds the call and asks you in the
+# agent's app (Claude Code shows a question); it runs only if you allow it.
+# Apps that can't show questions get a refusal instead.
 needs_approval = [
     "files/write_file",
     "files/edit_file",

@@ -1,6 +1,7 @@
 //! Naka's core logic: everything except starting the program.
 
 pub mod audit;
+pub mod clock;
 pub mod config;
 pub mod gate;
 pub mod gateway;

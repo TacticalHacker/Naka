@@ -1,6 +1,6 @@
 # Roadmap
 
-> Status: Draft · Last updated: 2026-12-22
+> Status: Draft · Last updated: 2026-12-23
 
 The first version was planned over about eight weeks, in four milestones. With approvals and the sandbox added ([ADR 0009](decisions/0009-scope-and-sandbox.md), proposed), it will likely take longer. Each milestone should end with something that runs and can be shown.
 
@@ -12,13 +12,13 @@ The milestones and their goals come from the original plan. The task lists and "
 | --- | --- | --- |
 | 0. Docs and design | Now | Mostly done: ADR 0002 still open |
 | 1. Proxy and logging | 1-2 | Mostly done: several servers over stdio; HTTP and the audit log entry left |
-| 2. Allow-lists, approvals and secrets | 3-4 | Started early: allow-list and path rules for one agent |
+| 2. Allow-lists, approvals and secrets | 3-4 | Started early: allow-list, path rules and approvals for one agent |
 | 3. Sandbox and WASM rule plugins | 5-6 | Not started |
 | 4. Replay page and launch | 7-8 | Started early: local replay page |
 
 How Naka will be shipped, and why it's self-hosted, is in [infra.md](infra.md).
 
-**Order of work** (proposed in [ADR 0009](decisions/0009-scope-and-sandbox.md), until Nikhil has reviewed it): several servers behind one Naka (done), then approvals, then the sandbox, then WASM rule plugins.
+**Order of work** (proposed in [ADR 0009](decisions/0009-scope-and-sandbox.md), until Nikhil has reviewed it): several servers behind one Naka (done), then approvals (done), then the sandbox, then WASM rule plugins.
 
 Update this table whenever a milestone starts or finishes.
 
@@ -56,7 +56,7 @@ Proposed tasks:
 
 Proposed tasks:
 
-- [ ] **Approvals (next after several servers):** a `needs_approval` call waits for a person to say yes or no, instead of being refused. The replay page shows who approved it. How the person answers (the replay page, the terminal, Slack later) is still to decide.
+- [x] **Approvals:** a `needs_approval` call waits for a person to say yes or no, instead of being refused. Naka asks in the agent's app (MCP elicitation, which Claude Code shows as a question), as Roshan chose on Dec 23; the replay page shows the decision. Answering from elsewhere (Slack, the replay page) may come later.
 - [ ] Agent identity (for example, a key per agent)
 - [ ] Per-agent allow-list of servers and tools, deny by default. Works for one agent (`[[agents]]` in `naka.toml`), naming tools as `<server ID>/<tool>`.
 - [x] Path rules: limit file tools to folders and refuse names like `.env` (done early; see the [config reference](reference/config.md))
