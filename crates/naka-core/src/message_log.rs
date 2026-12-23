@@ -48,6 +48,26 @@ pub enum Direction {
     /// From a server, kept by Naka rather than passed on: notifications,
     /// requests Naka doesn't pass on yet, answers nobody is waiting for.
     ServerToNaka,
+    /// Naka asking the person, through the agent's app, whether a held
+    /// call may run.
+    ApprovalAsked,
+    /// What came of that question: allowed, declined, or no answer.
+    ApprovalAnswered,
+}
+
+/// What happened to a call that needed a person's OK.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Approval {
+    /// The person allowed it, so Naka ran it.
+    Allowed,
+    /// The person said no, or closed the question.
+    Declined,
+    /// Nobody answered in time.
+    NoAnswer,
+    /// The agent cancelled the call, or its server stopped, before anyone
+    /// answered.
+    Withdrawn,
 }
 
 /// One line of the log.
@@ -92,6 +112,9 @@ pub struct LogEntry {
     /// replay page pairs them up.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub call_id: Option<u64>,
+    /// For held calls: what the person decided.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approval: Option<Approval>,
     /// The message itself. If it wasn't valid JSON, this holds the raw text
     /// as a JSON string, so nothing is lost.
     pub message: Value,
@@ -128,6 +151,7 @@ pub struct Record {
     pub server: Option<String>,
     pub tool: Option<String>,
     pub call_id: Option<u64>,
+    pub approval: Option<Approval>,
 }
 
 impl Record {
@@ -151,6 +175,7 @@ impl Record {
             server: None,
             tool: None,
             call_id: None,
+            approval: None,
         }
     }
 }
@@ -186,6 +211,7 @@ impl LogWriter {
             server: record.server.clone(),
             tool: record.tool.clone(),
             call_id: record.call_id,
+            approval: record.approval,
             message: message_value(&record.line),
         };
         self.write_entry(&entry).await
@@ -217,6 +243,7 @@ impl LogWriter {
             server: None,
             tool: None,
             call_id: None,
+            approval: None,
             message,
         };
         self.write_entry(&entry).await
@@ -246,6 +273,7 @@ mod tests {
             server: Some("files".to_string()),
             tool: Some("write_file".to_string()),
             call_id: None,
+            approval: None,
             message: message_value(r#"{"id":1}"#),
         };
         let text = serde_json::to_string(&entry).unwrap();
@@ -270,6 +298,7 @@ mod tests {
             server: None,
             tool: None,
             call_id: None,
+            approval: None,
             message: message_value("{}"),
         };
         let text = serde_json::to_string(&entry).unwrap();

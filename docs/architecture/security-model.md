@@ -1,6 +1,6 @@
 # Security model
 
-> Status: Draft · Last updated: 2026-12-22
+> Status: Draft · Last updated: 2026-12-23
 
 **Proposed.** Naka is a security tool, so we write down early what it should protect against and what it can't. This keeps promises honest and guides design choices. Update it whenever the design changes.
 
@@ -39,7 +39,8 @@ Early milestone 1 behaviour, kept here so the promises above aren't mistaken for
 
 - **Naka never sees the conversation.** Only tool calls and their results pass through it, never the user's prompts or the model's replies.
 - **Fail closed on what it can't read.** A message from the agent that isn't valid JSON, isn't a single JSON object, or is a tool call with no tool name is refused with a JSON-RPC error. It never reaches the server.
-- **Deny by default.** A tool call goes through only if the tool is on the agent's `allowed_tools`. Tools on `needs_approval` are refused with a "holding this call" message, since approvals don't exist yet. An agent with no rules at all has every call refused.
+- **Deny by default.** A tool call goes through only if the tool is on the agent's `allowed_tools`. An agent with no rules at all has every call refused.
+- **Approvals happen in the agent's app.** A tool on `needs_approval` runs only after the person allows it in the question Naka sends through the agent's app (MCP elicitation). A decline, a closed question, an unticked box, an error, no answer within 10 minutes, or an app that can't show questions all mean no. Naka trusts the app to show the question to a person and not answer it itself: MCP clients must not let the model answer these, but an app that did would turn approval into allow. Each question can be answered once, and only the id Naka gave it counts. Path rules don't cover `needs_approval` tools, so read the arguments before allowing.
 - **Strict config.** Unknown keys, no `[servers.<id>]` tables, a missing `[[agents]]` list, two blocks for the same agent, or a rule naming a tool without its server (or on a server that isn't listed) stop Naka from starting. So do two tools that would end up with the same name.
 - **Only known tools.** A tool call is sent only to the server that listed that tool, under Naka's name for it (`<server ID>__<tool>`). A name Naka never listed is refused. Rules name tools with their server (`files/read_text_file`), so allowing a tool on one server never allows a tool of the same name on another.
 - **Servers can't reach the agent.** Naka answers the agent's handshake and tool list itself, and gives each server its own call numbers, so a server only ever sees calls meant for it, and can't answer a call that went to another server. Requests from a server (such as asking for the agent's folders, or asking the user a question) are refused, not passed on. Server notifications are kept in the log and not passed on, so a server can't change the tool list after start-up.

@@ -119,7 +119,7 @@
     <ul>
       <li><span class="badge allowed">allowed</span> Naka found the tool in your rules and passed the call on. The server did the work and answered.</li>
       <li><span class="badge denied">denied</span> Naka stopped it. The server never saw the call. The card says which rule stopped it and why.</li>
-      <li><span class="badge held">held</span> The tool needs a person's OK (<code>needs_approval</code>). Approvals don't exist yet, so Naka refuses it for now.</li>
+      <li><span class="badge held">held</span> The tool needs a person's OK (<code>needs_approval</code>). Naka asks you in the agent's app, such as Claude Code. If you allow it, the card turns <span class="badge allowed">allowed</span> and says so; if you decline, close the question or don't answer within 10 minutes, it stays held and Naka refuses it. Apps that can't show questions get a refusal straight away.</li>
       <li><span class="badge invalid">invalid</span> The message wasn't a valid tool call, so Naka refused it before checking any rule.</li>
       <li><span class="server-error">Server said no</span> Naka allowed the call, but the server itself refused or failed. That decision was the server's, not Naka's.</li>
     </ul>
@@ -191,14 +191,33 @@ function story(call, session) {
   add(" asked to run ");
   add(call.tool, true);
   add(". ");
+  // A call that needed approval: say who decided, and how long it took.
+  if (call.approval_asked_at_ms !== null) {
+    const waited = call.approval_at_ms !== null ? seconds(call.approval_at_ms - call.approval_asked_at_ms) : null;
+    add("It needed your OK, so Naka held it and asked you in the agent's app. ");
+    if (call.approval === "allowed") {
+      add("You allowed it", true);
+      add(" after " + waited + ". ");
+    } else if (call.approval) {
+      const why = call.approval_reason || call.approval;
+      add(why.charAt(0).toUpperCase() + why.slice(1), true);
+      add(". Naka refused it, and " + (call.server ? "server \"" + call.server + "\"" : "no server") + " never saw it.");
+      return line;
+    } else {
+      add("No answer came before the run ended.");
+      return line;
+    }
+  }
   if (call.status === "allowed") {
-    add("Naka allowed it and passed it to ");
+    add(call.approval === "allowed" ? "Naka then passed it to " : "Naka allowed it and passed it to ");
     add(serverName(call, session), true);
     if (call.server_error) {
       add(", but the server said no: ");
       line.append(el("span", "server-error", firstLine(call.server_error)));
     } else if (call.response_at_ms !== null) {
-      add(", which answered in " + (call.response_at_ms - call.at_ms) + " ms.");
+      // For an allowed held call, time the server from when you allowed it.
+      const sent = call.approval_at_ms !== null ? call.approval_at_ms : call.at_ms;
+      add(", which answered in " + (call.response_at_ms - sent) + " ms.");
     } else {
       add(". No answer came back before the run ended.");
     }
@@ -209,6 +228,10 @@ function story(call, session) {
     add(call.server ? ". Server \"" + call.server + "\" never saw this call." : ". No server saw this call.");
   }
   return line;
+}
+
+function seconds(ms) {
+  return ms < 1000 ? ms + " ms" : (ms / 1000).toFixed(1) + " s";
 }
 
 function firstLine(text) {
@@ -285,6 +308,8 @@ const arrows = {
   naka_to_agent: "Naka → agent",
   agent_to_naka: "agent → Naka",
   server_to_naka: "server → Naka (kept)",
+  approval_asked: "Naka → you (approval)",
+  approval_answered: "you → Naka (approval)",
 };
 
 function messageRow(event) {

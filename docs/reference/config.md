@@ -1,6 +1,6 @@
 # Config reference
 
-> Status: Current · Last updated: 2026-12-22
+> Status: Current · Last updated: 2026-12-23
 
 Every key Naka reads from its config file today. The file is TOML ([ADR 0007](../decisions/0007-config-format.md)), and its path is the only argument to `naka`:
 
@@ -56,7 +56,7 @@ args = ["dlx", "@modelcontextprotocol/server-memory"]
 | --- | --- | --- | --- |
 | `agent` | string | Yes | The agent's name. Until agents get their own identity (milestone 2), Naka checks every call as `claude`, so you need a block with this name. |
 | `allowed_tools` | list of strings | Yes | Tools the agent may call, each as `<server ID>/<tool>`, such as `files/list_directory`. |
-| `needs_approval` | list of strings | No (default empty) | Tools that need a person's OK, named the same way. There is no way to approve yet, so Naka refuses these with a "holding this call" message. |
+| `needs_approval` | list of strings | No (default empty) | Tools that need a person's OK, named the same way. See [Approvals](#approvals). |
 
 Example:
 
@@ -66,6 +66,12 @@ agent = "claude"
 allowed_tools = ["files/list_directory", "files/list_allowed_directories", "memory/read_graph"]
 needs_approval = ["files/write_file", "memory/create_entities"]
 ```
+
+### Approvals
+
+When the agent calls a tool on its `needs_approval` list, Naka holds the call and asks you in the agent's app, using MCP's built-in way for a server to ask the user a question (called *elicitation*). Claude Code shows it as a small form with the agent, the tool, the server, the arguments and the rule. The call runs only if you tick **Allow this call** and accept. It is refused if you decline, close the question, accept without ticking the box, or nobody answers within 10 minutes. The agent then gets a "Naka did not run this call" message saying why.
+
+If the agent's app doesn't support these questions, Naka refuses the call straight away with a "holding this call" message, as before. Path rules don't apply to `needs_approval` tools: you see the arguments in the question and decide.
 
 ### `[[agents.path_rules]]`
 

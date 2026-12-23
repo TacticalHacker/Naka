@@ -26,7 +26,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::gate::Outcome;
-use crate::message_log::{Direction, LogEntry};
+use crate::message_log::{Approval, Direction, LogEntry};
 
 /// The whole page, pasted into the program at compile time. Change the
 /// HTML file and rebuild to see changes.
@@ -94,8 +94,10 @@ pub struct ServerSummary {
 #[derive(Debug, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Event {
-    /// A tool call and, once it arrived, its answer.
-    Call(Call),
+    /// A tool call and, once it arrived, its answer. Boxed, like `Refused`
+    /// in `gate.rs`: a call card is much bigger than a plain message, and an
+    /// enum is as big as its biggest case.
+    Call(Box<Call>),
     /// Any other message: the start-up handshake, tool lists, notifications.
     Message {
         at_ms: u64,
@@ -148,6 +150,14 @@ pub struct Call {
     pub response: Option<Value>,
     /// When the answer arrived.
     pub response_at_ms: Option<u64>,
+    /// For a call that needed approval: when Naka asked the person, if the
+    /// app could show the question.
+    pub approval_asked_at_ms: Option<u64>,
+    /// What the person decided, and when.
+    pub approval: Option<Approval>,
+    pub approval_at_ms: Option<u64>,
+    /// Why it ended that way, such as "you declined it".
+    pub approval_reason: Option<String>,
 }
 
 /// Reads the log text and builds the replay. Doesn't touch the disk, so
@@ -249,6 +259,26 @@ fn add_entry(session: &mut Session, waiting: &mut HashMap<String, usize>, entry:
                     .join(" ")
             });
         }
+        // A held call the person allowed, now going to its server. It already
+        // has a card: mark it allowed and keep waiting for the answer.
+        Direction::AgentToServer if entry.call_id.is_some() && waiting.contains_key(&key) => {
+            if let Some(call) = waiting_call(events, waiting, &key) {
+                call.status = Status::Allowed;
+                call.rule = entry.rule;
+            }
+        }
+        // Naka asking the person about a held call, or what came of it.
+        Direction::ApprovalAsked | Direction::ApprovalAnswered if waiting.contains_key(&key) => {
+            if let Some(call) = waiting_call(events, waiting, &key) {
+                if entry.direction == Direction::ApprovalAsked {
+                    call.approval_asked_at_ms = Some(entry.at_ms);
+                } else {
+                    call.approval = entry.approval;
+                    call.approval_at_ms = Some(entry.at_ms);
+                    call.approval_reason = entry.reason;
+                }
+            }
+        }
         // A message from the agent. If it's a tool call, start a card.
         Direction::AgentToServer | Direction::Blocked if message["method"] == "tools/call" => {
             let status = match (entry.direction, entry.outcome) {
@@ -267,7 +297,7 @@ fn add_entry(session: &mut Session, waiting: &mut HashMap<String, usize>, entry:
                     .unwrap_or("(no name)")
                     .to_string(),
             };
-            events.push(Event::Call(Call {
+            events.push(Event::Call(Box::new(Call {
                 at_ms: entry.at_ms,
                 server: entry.server.clone(),
                 tool,
@@ -279,7 +309,11 @@ fn add_entry(session: &mut Session, waiting: &mut HashMap<String, usize>, entry:
                 request: entry.message.clone(),
                 response: None,
                 response_at_ms: None,
-            }));
+                approval_asked_at_ms: None,
+                approval: None,
+                approval_at_ms: None,
+                approval_reason: None,
+            })));
         }
         // An answer from the server or from Naka. If a call is waiting for
         // this id, attach it there.
@@ -304,6 +338,24 @@ fn add_entry(session: &mut Session, waiting: &mut HashMap<String, usize>, entry:
             events.push(plain_message(entry));
         }
         _ => events.push(plain_message(entry)),
+    }
+}
+
+/// The card still waiting under `key`, to change it in place.
+///
+/// The `'a` says the card we hand back is borrowed from `events`: it can't
+/// outlive the list it sits in. Rust can't work that out alone here, since
+/// two references come in, so we name which one the result borrows from.
+fn waiting_call<'a>(
+    events: &'a mut [Event],
+    waiting: &HashMap<String, usize>,
+    key: &str,
+) -> Option<&'a mut Call> {
+    let index = *waiting.get(key)?;
+    match events.get_mut(index) {
+        // `as_mut` lends the Call out of its Box.
+        Some(Event::Call(call)) => Some(call.as_mut()),
+        _ => None,
     }
 }
 
@@ -640,6 +692,62 @@ mod tests {
     }
 
     #[test]
+    fn follows_a_held_call_through_its_approval() {
+        let log = [
+            line(
+                1,
+                10,
+                "blocked",
+                r#","outcome":"held","reason":"waiting for your OK","rule":"agent \"claude\" › needs_approval","server":"memory","tool":"create_entities","call_id":1"#,
+                r#"{"id":5,"method":"tools/call","params":{"name":"memory__create_entities"}}"#,
+            ),
+            line(
+                1,
+                11,
+                "approval_asked",
+                r#","server":"memory","call_id":1"#,
+                r#"{"id":"naka-approval-1","method":"elicitation/create"}"#,
+            ),
+            line(
+                1,
+                4000,
+                "approval_answered",
+                r#","approval":"allowed","server":"memory","call_id":1"#,
+                r#"{"id":"naka-approval-1","result":{"action":"accept"}}"#,
+            ),
+            line(
+                1,
+                4001,
+                "agent_to_server",
+                r#","rule":"agent \"claude\" › needs_approval, allowed by you","server":"memory","tool":"create_entities","call_id":1"#,
+                r#"{"id":5,"method":"tools/call","params":{"name":"memory__create_entities"}}"#,
+            ),
+            line(
+                1,
+                4020,
+                "server_to_agent",
+                r#","server":"memory","call_id":1"#,
+                r#"{"id":5,"result":{"content":[]}}"#,
+            ),
+        ]
+        .join("\n");
+
+        let replay = build_replay(&log);
+        let events = &replay.sessions[0].events;
+        // One card for the whole story, no loose messages.
+        assert_eq!(events.len(), 1);
+        let Event::Call(call) = &events[0] else {
+            panic!("expected a call");
+        };
+        assert_eq!(call.status, Status::Allowed);
+        assert_eq!(call.approval, Some(Approval::Allowed));
+        assert_eq!(call.approval_asked_at_ms, Some(11));
+        assert_eq!(call.approval_at_ms, Some(4000));
+        assert!(call.rule.as_deref().unwrap().contains("allowed by you"));
+        assert_eq!(call.response_at_ms, Some(4020));
+    }
+
+    #[test]
     fn keeps_interleaved_runs_apart() {
         // Two runs of Naka writing to the same log at once: run 100 starts
         // and makes a call, run 200 starts and makes its own call 1, then
@@ -723,7 +831,7 @@ mod tests {
                 .events
                 .iter()
                 .filter_map(|event| match event {
-                    Event::Call(call) => Some(call),
+                    Event::Call(call) => Some(call.as_ref()),
                     Event::Message { .. } => None,
                 })
                 .collect()

@@ -32,6 +32,7 @@ use tokio::process::{Child, ChildStdin};
 use tokio::sync::mpsc;
 use tokio::time::Instant;
 
+use crate::clock::SystemClock;
 use crate::config::Config;
 use crate::gateway::{Gateway, Step};
 use crate::logger::Logger;
@@ -51,8 +52,16 @@ const SHUTDOWN_GRACE: Duration = Duration::from_secs(5);
 enum Event {
     FromAgent(String),
     AgentClosed,
-    FromServer { server: String, line: String },
-    ServerClosed { server: String },
+    FromServer {
+        server: String,
+        line: String,
+    },
+    ServerClosed {
+        server: String,
+    },
+    /// About once a second, so held calls that waited too long get refused
+    /// even when nothing else is happening.
+    Tick,
 }
 
 /// Naka in proxy mode. Build it with [`Proxy::new`], then [`Proxy::run`].
@@ -199,11 +208,32 @@ impl Proxy {
             }
             let _ = agent_events.send(Event::AgentClosed);
         });
-        // The loop's own sender: dropping it means the channel closes once
-        // every reader task has finished.
+        // The ticker. `interval` is like `setInterval` in JS, except you
+        // await each tick instead of passing a callback.
+        let tick_events = events.clone();
+        tokio::spawn(async move {
+            let mut ticker = tokio::time::interval(Duration::from_secs(1));
+            loop {
+                ticker.tick().await;
+                if tick_events.send(Event::Tick).is_err() {
+                    return;
+                }
+            }
+        });
+
+        // The loop doesn't send events to itself, so it drops its own sender.
+        // (The ticker never stops, so the channel never closes; the loop
+        // ends through the deadline below instead.)
         drop(events);
 
-        let mut gateway = Gateway::new(tools, self.config.agents, &self.agent);
+        // `Box::new(SystemClock)` puts the real clock on the heap, so the
+        // gateway can hold it as "some Clock" (see `clock.rs`).
+        let mut gateway = Gateway::new(
+            tools,
+            self.config.agents,
+            &self.agent,
+            Box::new(SystemClock),
+        );
         let mut stdout = tokio::io::stdout();
         let mut running = children.len();
         // Set once the agent hangs up: how long servers have left to finish.
@@ -233,6 +263,7 @@ impl Proxy {
                     );
                     gateway.server_closed(&server)
                 }
+                Event::Tick => gateway.expire_held(),
                 Event::AgentClosed => {
                     // The agent is finished. Give the servers a moment to
                     // answer calls already sent; below, once nothing is
@@ -280,7 +311,13 @@ impl Proxy {
                 if !gateway.has_waiting_calls() {
                     stdins.clear();
                 }
-                if running == 0 {
+                // With a tick every second, `timeout_at` above rarely fires,
+                // so check the deadline here too.
+                let out_of_time = match deadline {
+                    Some(end) => Instant::now() >= end,
+                    None => false,
+                };
+                if running == 0 || out_of_time {
                     break;
                 }
             }
