@@ -21,7 +21,7 @@ use crate::gate::METHOD_NOT_FOUND;
 const PROTOCOL_VERSION: &str = "2025-06-18";
 
 /// How long a server gets to start and list its tools. Long, because the
-/// first `npx -y ...` run downloads the server.
+/// first `pnpm dlx ...` run downloads the server.
 const START_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// A started server, handshake done, ready for calls.

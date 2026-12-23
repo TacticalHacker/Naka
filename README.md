@@ -65,7 +65,7 @@ For every tool call, Naka will eventually:
 
 ## Quick start
 
-You need [Rust](https://rustup.rs/), Node.js (for the two example servers) and [Claude Code](https://claude.com/claude-code). From this folder:
+You need [Rust](https://rustup.rs/), Node.js with [pnpm](https://pnpm.io/installation) (for the two example servers), and [Claude Code](https://claude.com/claude-code). From this folder:
 
 1. **Build Naka:**
    ```bash
@@ -111,7 +111,7 @@ Naka also runs straight from Windows Command Prompt or PowerShell, without WSL. 
    Then open http://127.0.0.1:7878. The log is `%TEMP%\naka.log`, usually `C:\Users\<you>\AppData\Local\Temp\naka.log`.
 5. **Start `claude` in this folder** and try the same calls as above.
 
-Naka finds `npx` on Windows even though it is really `npx.cmd`, so the example config works unchanged.
+Naka finds `pnpm` on Windows even though it is really `pnpm.cmd`, so the example config works unchanged.
 
 Every config key is described in the [config reference](docs/reference/config.md). More detail on building and testing is in [contributing.md](docs/contributing.md#development-setup).
 

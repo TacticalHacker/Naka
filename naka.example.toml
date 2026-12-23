@@ -14,13 +14,13 @@
 
 # Reads and writes files, only inside the folders listed after the package.
 [servers.files]
-command = "npx"
-args = ["-y", "@modelcontextprotocol/server-filesystem", "~/Documents"]
+command = "pnpm"
+args = ["dlx", "@modelcontextprotocol/server-filesystem", "~/Documents"]
 
 # A small knowledge graph the agent can save notes in and read back.
 [servers.memory]
-command = "npx"
-args = ["-y", "@modelcontextprotocol/server-memory"]
+command = "pnpm"
+args = ["dlx", "@modelcontextprotocol/server-memory"]
 
 # One [[agents]] block per agent. Until agents get their own keys
 # (milestone 2), Naka checks every call as the agent named "claude".

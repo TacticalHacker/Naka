@@ -270,8 +270,8 @@ mod tests {
     /// have a server to point at.
     const SERVERS: &str = r#"
         [servers.files]
-        command = "npx"
-        args = ["-y", "@modelcontextprotocol/server-filesystem", "/work"]
+        command = "pnpm"
+        args = ["dlx", "@modelcontextprotocol/server-filesystem", "/work"]
     "#;
 
     /// The server table plus `rest`, parsed and checked.

@@ -34,11 +34,13 @@ use tokio::time::Instant;
 
 use crate::config::Config;
 use crate::gateway::{Gateway, Step};
-use crate::message_log::{LogWriter, now_ms};
+use crate::logger::Logger;
+use crate::message_log::LogWriter;
 use crate::router::ToolTable;
 use crate::upstream::Upstream;
 
-/// How long servers get to finish and exit after the agent hangs up.
+/// How long servers get to answer waiting calls and exit after the agent
+/// hangs up.
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(5);
 
 /// Something that happened, sent to the main loop by a reader task.
@@ -59,15 +61,25 @@ pub struct Proxy {
     agent: String,
     config_path: PathBuf,
     log_path: PathBuf,
+    /// Status lines go here. Its run id is also this run's session number
+    /// in the message log.
+    logger: Logger,
 }
 
 impl Proxy {
-    pub fn new(config: Config, agent: &str, config_path: PathBuf, log_path: PathBuf) -> Proxy {
+    pub fn new(
+        config: Config,
+        agent: &str,
+        config_path: PathBuf,
+        log_path: PathBuf,
+        logger: Logger,
+    ) -> Proxy {
         Proxy {
             config,
             agent: agent.to_string(),
             config_path,
             log_path,
+            logger,
         }
     }
 
@@ -78,24 +90,30 @@ impl Proxy {
     ///
     /// **Never print to stdout anywhere in Naka.** Stdout is the MCP channel
     /// back to the agent, so a stray `println!` would arrive as a broken
-    /// message. Use the log file, or `eprintln!` (stderr), for people.
+    /// message. Use the log file, or the logger (stderr), for people.
     pub async fn run(self) -> std::io::Result<()> {
         // Start every server, one after the other, in server ID order. If
         // any fails, Naka refuses to start: better a clear error now than an
         // agent that's quietly missing tools.
         let mut upstreams = Vec::new();
         for (id, server_config) in &self.config.servers {
-            eprintln!(
-                "[naka] starting server [{id}]: [{}]",
-                server_config.command_line().join(" ")
+            self.logger.info(
+                "proxy.server.starting",
+                &format!(
+                    "starting server [{id}]: [{}]",
+                    server_config.command_line().join(" ")
+                ),
             );
             match Upstream::start(id, server_config).await {
                 Ok(upstream) => {
-                    eprintln!(
-                        "[naka] server [{id}] ready: [{}], [{}] tools in [{:.2}]s",
-                        upstream.info.as_deref().unwrap_or("no name given"),
-                        upstream.tools.len(),
-                        upstream.took.as_secs_f64()
+                    self.logger.info(
+                        "proxy.server.ready",
+                        &format!(
+                            "server [{id}] ready: [{}], [{}] tools in [{:.2}]s",
+                            upstream.info.as_deref().unwrap_or("no name given"),
+                            upstream.tools.len(),
+                            upstream.took.as_secs_f64()
+                        ),
                     );
                     upstreams.push(upstream);
                 }
@@ -120,15 +138,18 @@ impl Proxy {
                 "tools": upstream.tools.len(),
             }));
         }
-        eprintln!(
-            "[naka] ready: [{}] servers, [{}] tools, agent [{}], log [{}]",
-            upstreams.len(),
-            tools.listing().len(),
-            self.agent,
-            self.log_path.display()
+        self.logger.info(
+            "proxy.ready",
+            &format!(
+                "ready: [{}] servers, [{}] tools, agent [{}], log [{}]",
+                upstreams.len(),
+                tools.listing().len(),
+                self.agent,
+                self.log_path.display()
+            ),
         );
 
-        let mut log = LogWriter::open(&self.log_path, now_ms()).await?;
+        let mut log = LogWriter::open(&self.log_path, self.logger.run_id()).await?;
         log.write_start(&self.agent, &self.config_path, &summaries)
             .await?;
 
@@ -206,15 +227,16 @@ impl Proxy {
                 Event::FromServer { server, line } => gateway.from_server(&server, &line),
                 Event::ServerClosed { server } => {
                     running -= 1;
-                    eprintln!("[naka] server [{server}] stopped");
+                    self.logger.info(
+                        "proxy.server.stopped",
+                        &format!("server [{server}] stopped"),
+                    );
                     gateway.server_closed(&server)
                 }
                 Event::AgentClosed => {
-                    // The agent is finished. Close every server's stdin,
-                    // which is how the MCP spec asks a stdio server to stop,
-                    // and give them a moment to send last answers and exit.
-                    // `clear` drops every pipe in the map, closing them.
-                    stdins.clear();
+                    // The agent is finished. Give the servers a moment to
+                    // answer calls already sent; below, once nothing is
+                    // waiting, Naka closes their stdin.
                     deadline = Some(Instant::now() + SHUTDOWN_GRACE);
                     Vec::new()
                 }
@@ -238,24 +260,39 @@ impl Proxy {
                     Step::Log(record) => {
                         // A failed log write shouldn't cut the agent off.
                         if let Err(e) = log.write(&record).await {
-                            eprintln!(
-                                "[naka] could not write log [{}]: [{e}]",
-                                self.log_path.display()
+                            self.logger.error(
+                                "proxy.log.failed",
+                                &format!(
+                                    "could not write log [{}]: [{e}]",
+                                    self.log_path.display()
+                                ),
                             );
                         }
                     }
                 }
             }
 
-            if deadline.is_some() && running == 0 {
-                break;
+            if deadline.is_some() {
+                // Closing a server's stdin is how the MCP spec asks a stdio
+                // server to stop. Some servers stop at once, dropping calls
+                // they were still working on, so wait until no call is
+                // waiting. `clear` drops every pipe in the map, closing them.
+                if !gateway.has_waiting_calls() {
+                    stdins.clear();
+                }
+                if running == 0 {
+                    break;
+                }
             }
         }
 
         // Any server still running after the grace period is stopped.
         for (id, mut child) in children {
             if let Ok(None) = child.try_wait() {
-                eprintln!("[naka] server [{id}] did not stop in time, killing it");
+                self.logger.info(
+                    "proxy.server.killed",
+                    &format!("server [{id}] did not stop in time, so Naka stopped it"),
+                );
                 let _ = child.kill().await;
             }
         }

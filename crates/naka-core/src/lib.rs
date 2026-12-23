@@ -5,6 +5,7 @@ pub mod config;
 pub mod gate;
 pub mod gateway;
 pub mod info;
+pub mod logger;
 pub mod message_log;
 pub mod paths;
 pub mod policy;
