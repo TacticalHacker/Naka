@@ -83,6 +83,14 @@ pub struct ServerSummary {
     pub server: Option<String>,
     /// How many tools it listed.
     pub tools: usize,
+    /// Its box, such as `docker`, or None if it ran straight on the machine
+    /// (or the log is from before Naka had sandboxes).
+    pub sandbox: Option<String>,
+    pub sandbox_image: Option<String>,
+    /// `none` or `bridge`, for a boxed server.
+    pub sandbox_network: Option<String>,
+    /// The only folders the boxed server could see.
+    pub sandbox_folders: Vec<String>,
 }
 
 /// One thing on the timeline.
@@ -634,7 +642,7 @@ mod tests {
                 1,
                 "session_start",
                 "",
-                r#"{"agent":"claude","servers":[{"id":"files","command":"npx fs","server":"fs 1.0","tools":14},{"id":"memory","command":"npx mem","server":null,"tools":9}]}"#,
+                r#"{"agent":"claude","servers":[{"id":"files","command":"docker run fs","server":"fs 1.0","tools":14,"sandbox":"docker","sandbox_image":"naka-files","sandbox_network":"none","sandbox_folders":["/work"]},{"id":"memory","command":"npx mem","server":null,"tools":9,"sandbox":null}]}"#,
             ),
             // The agent reuses id 1 for calls to two servers. Naka's call
             // numbers keep the answers apart, even when they arrive in the
@@ -675,6 +683,10 @@ mod tests {
         assert_eq!(session.servers.len(), 2);
         assert_eq!(session.servers[0].id, "files");
         assert_eq!(session.servers[0].tools, 14);
+        // The start entry says which server ran in a box.
+        assert_eq!(session.servers[0].sandbox.as_deref(), Some("docker"));
+        assert_eq!(session.servers[0].sandbox_folders, ["/work"]);
+        assert_eq!(session.servers[1].sandbox, None);
         assert_eq!(session.events.len(), 2);
 
         let Event::Call(files) = &session.events[0] else {

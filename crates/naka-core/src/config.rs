@@ -12,6 +12,7 @@ use serde::Deserialize;
 
 use crate::paths::{expand_home, home_dir};
 use crate::policy::AgentRule;
+use crate::sandbox::{Network, SandboxKind, container_name, docker_command};
 
 /// Everything Naka reads from its config file.
 ///
@@ -48,9 +49,84 @@ pub struct ServerConfig {
     /// directly, without a shell that would normally do that for you.
     #[serde(default)]
     pub args: Vec<String>,
+    /// Optional. `"docker"` runs the server inside a Docker container (see
+    /// `sandbox.rs`). Left out, the server runs straight on your computer.
+    pub sandbox: Option<SandboxKind>,
+    /// The Docker image to run the server in. Needed with `sandbox`.
+    pub sandbox_image: Option<String>,
+    /// The only folders the boxed server can see. Each appears inside the
+    /// box at the same path as outside.
+    #[serde(default)]
+    pub sandbox_folders: Vec<String>,
+    /// `"none"` (the default) or `"bridge"` for internet access.
+    pub sandbox_network: Option<Network>,
 }
 
 impl ServerConfig {
+    /// What Naka actually runs for this server: the server's own command,
+    /// or, with a sandbox, the `docker run` command that starts it in a box.
+    /// `run_id` goes into the container's name.
+    pub fn launch_line(&self, run_id: u64, id: &str) -> Vec<String> {
+        let server_command = self.command_line();
+        // `match` on the Option<SandboxKind>: no box, or a Docker box. The
+        // second arm needs the image too; `validate` already made sure
+        // there is one, so `unwrap_or_default` never actually kicks in.
+        match self.sandbox {
+            None => server_command,
+            Some(SandboxKind::Docker) => {
+                let home = home_dir();
+                let mut folders = Vec::new();
+                for folder in &self.sandbox_folders {
+                    folders.push(expand_arg(folder, home.as_deref()));
+                }
+                docker_command(
+                    &container_name(run_id, id),
+                    self.sandbox_image.as_deref().unwrap_or_default(),
+                    self.sandbox_network.unwrap_or_default(),
+                    &folders,
+                    &server_command,
+                )
+            }
+        }
+    }
+
+    /// Checks the sandbox lines of one server.
+    fn check_sandbox(&self, id: &str) -> Result<(), String> {
+        let has_box_settings = self.sandbox_image.is_some()
+            || !self.sandbox_folders.is_empty()
+            || self.sandbox_network.is_some();
+        if self.sandbox.is_none() {
+            if has_box_settings {
+                return Err(format!(
+                    "server `{id}` has sandbox_ settings but no `sandbox = \"docker\"` line, so they would do nothing"
+                ));
+            }
+            return Ok(());
+        }
+        match &self.sandbox_image {
+            Some(image) if !image.trim().is_empty() => {}
+            _ => {
+                return Err(format!(
+                    "server `{id}` runs in a sandbox, so it needs `sandbox_image`: the Docker image that has the server in it"
+                ));
+            }
+        }
+        // Windows paths like C:\Work can't appear at the same path inside a
+        // Linux container, so folders aren't supported there yet.
+        if cfg!(windows) && !self.sandbox_folders.is_empty() {
+            return Err(format!(
+                "server `{id}`: sandbox_folders doesn't work on Windows yet"
+            ));
+        }
+        for folder in &self.sandbox_folders {
+            if !folder.starts_with('/') && !folder.starts_with("~/") {
+                return Err(format!(
+                    "server `{id}`: sandbox folder `{folder}` must start with `/` or `~/`"
+                ));
+            }
+        }
+        Ok(())
+    }
     /// The command and its arguments, ready to start: program first, with
     /// a leading `~/` turned into the home folder in each part.
     pub fn command_line(&self) -> Vec<String> {
@@ -173,8 +249,10 @@ impl Config {
                     .to_string(),
             );
         }
-        for id in self.servers.keys() {
+        // `iter()` on a map gives (key, value) pairs, like `Object.entries`.
+        for (id, server) in &self.servers {
             check_server_id(id)?;
+            server.check_sandbox(id)?;
         }
 
         // `policy::check` stops at the first rule whose name matches, so a
@@ -337,6 +415,77 @@ mod tests {
             allowed_tools = []
         "#;
         assert!(Config::from_toml(text).is_err(), "servers is required");
+    }
+
+    #[test]
+    fn reads_a_sandboxed_server() {
+        let config = parse_servers(
+            r#"
+            [servers.box]
+            command = "mcp-server-filesystem"
+            args = ["/work"]
+            sandbox = "docker"
+            sandbox_image = "naka-files"
+            sandbox_folders = ["/work"]
+        "#,
+        )
+        .unwrap();
+        let line = config.servers["box"].launch_line(7, "box").join(" ");
+        assert!(
+            line.starts_with("docker run --rm -i --name naka-7-box --network none"),
+            "{line}"
+        );
+        assert!(
+            line.ends_with("naka-files mcp-server-filesystem /work"),
+            "{line}"
+        );
+    }
+
+    #[test]
+    fn a_sandbox_needs_an_image() {
+        let problem = parse_servers(
+            r#"
+            [servers.box]
+            command = "x"
+            sandbox = "docker"
+        "#,
+        )
+        .unwrap_err();
+        assert!(problem.contains("sandbox_image"), "{problem}");
+    }
+
+    #[test]
+    fn sandbox_settings_need_a_sandbox() {
+        let problem = parse_servers(
+            r#"
+            [servers.box]
+            command = "x"
+            sandbox_network = "bridge"
+        "#,
+        )
+        .unwrap_err();
+        assert!(problem.contains("sandbox = "), "{problem}");
+    }
+
+    #[test]
+    fn rejects_an_unknown_sandbox() {
+        let problem = parse_servers(
+            r#"
+            [servers.box]
+            command = "x"
+            sandbox = "vagrant"
+        "#,
+        )
+        .unwrap_err();
+        assert!(problem.contains("vagrant"), "{problem}");
+    }
+
+    /// Server tables of a test's own, plus an agent with no tools.
+    fn parse_servers(servers: &str) -> Result<Config, String> {
+        let text = format!("{servers}\n[[agents]]\nagent = \"claude\"\nallowed_tools = []\n");
+        let config = Config::from_toml(&text).map_err(|e| e.to_string())?;
+        config.validate()?;
+        Ok(config)
     }
 
     #[test]

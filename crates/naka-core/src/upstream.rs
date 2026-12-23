@@ -14,6 +14,7 @@ use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 
 use crate::config::ServerConfig;
 use crate::gate::METHOD_NOT_FOUND;
+use crate::sandbox::{ContainerGuard, container_name};
 
 /// The MCP version Naka asks servers for. A server that only knows an older
 /// one answers with that, which is fine: Naka only uses parts that haven't
@@ -26,6 +27,9 @@ const START_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// A started server, handshake done, ready for calls.
 pub struct Upstream {
+    /// For a boxed server: removes its container when dropped. Keep it as
+    /// long as the server runs.
+    pub container: Option<ContainerGuard>,
     /// The server ID from naka.toml.
     pub id: String,
     /// The command line it was started with, for the log.
@@ -46,9 +50,18 @@ pub struct Upstream {
 impl Upstream {
     /// Starts the server for `id` and gets it ready. Fails with a sentence
     /// saying what went wrong.
-    pub async fn start(id: &str, config: &ServerConfig) -> Result<Upstream, String> {
+    pub async fn start(id: &str, config: &ServerConfig, run_id: u64) -> Result<Upstream, String> {
         let started = Instant::now();
-        let command = config.command_line();
+        // The server's own command, or the `docker run` that boxes it.
+        let command = config.launch_line(run_id, id);
+        // For a boxed server, a guard that removes its container when Naka
+        // is done with it (see `ContainerGuard` in sandbox.rs). Made before
+        // starting, so even a failed start cleans up.
+        let container = if config.sandbox.is_some() {
+            Some(ContainerGuard::new(container_name(run_id, id)))
+        } else {
+            None
+        };
         let mut child = Command::new(program(&command[0]))
             .args(&command[1..])
             .stdin(Stdio::piped())
@@ -84,6 +97,7 @@ impl Upstream {
 
         Ok(Upstream {
             id: id.to_string(),
+            container,
             command,
             info,
             tools,

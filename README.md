@@ -59,8 +59,9 @@ For every tool call, Naka will eventually:
 | Several MCP servers behind one Naka, on your own computer (stdio): one merged tool list, each call sent to the server that owns the tool | Naka over HTTP, for cloud AI apps (see [shipping](docs/infra.md)) |
 | Allow-list per agent in `naka.toml`: allowed, held for your OK, or denied by default | Approving from somewhere other than the agent's app, such as Slack |
 | Approvals: a held call waits while Naka asks you in Claude Code; you allow it or it's refused | |
+| Optional Docker sandbox per server: it sees only the folders you list, with no network unless you allow it | |
 | Path rules: limit file tools to certain folders, and never touch names like `.env` | A key per agent, and secrets kept in Naka |
-| Fails closed: anything Naka can't read is refused, never passed on | An optional sandbox per server (Docker, later gVisor) |
+| Fails closed: anything Naka can't read is refused, never passed on | gVisor as a stronger sandbox, on Linux |
 | Every message logged as JSON lines in `/tmp/naka.log` (`%TEMP%\naka.log` on Windows) | Rate limits, and rules as WASM plugins |
 | `naka replay`: a local page showing each call, which server it was for, who decided, why, and which rule | |
 
@@ -153,7 +154,7 @@ A first version over roughly two months:
 | --- | --- |
 | 1-2 | A proxy that forwards MCP calls to several servers and logs each one. **Mostly done:** works over stdio; HTTP later. |
 | 3-4 | Per-agent allow-lists, approvals, and secrets added by the gateway. **Started early:** allow-lists, path rules and approvals work for one agent. |
-| 5-6 | An optional sandbox per server, then rules written as WASM plugins |
+| 5-6 | An optional sandbox per server, then rules written as WASM plugins. **Started:** the Docker sandbox works. |
 | 7-8 | A web page that replays what an agent did, a launch post and a demo video. **Started early:** `naka replay` works locally. |
 
 Details and progress: [docs/roadmap.md](docs/roadmap.md).

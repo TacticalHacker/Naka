@@ -104,16 +104,27 @@ impl Proxy {
         // Start every server, one after the other, in server ID order. If
         // any fails, Naka refuses to start: better a clear error now than an
         // agent that's quietly missing tools.
+        let run_id = self.logger.run_id();
         let mut upstreams = Vec::new();
         for (id, server_config) in &self.config.servers {
+            // ADR 0009: a server without a box can do anything your user
+            // account can. Say so once per server, at every start.
+            if server_config.sandbox.is_none() {
+                self.logger.info(
+                    "proxy.server.unsandboxed",
+                    &format!(
+                        "server [{id}] runs without a sandbox: it can reach everything your user account can"
+                    ),
+                );
+            }
             self.logger.info(
                 "proxy.server.starting",
                 &format!(
                     "starting server [{id}]: [{}]",
-                    server_config.command_line().join(" ")
+                    server_config.launch_line(run_id, id).join(" ")
                 ),
             );
-            match Upstream::start(id, server_config).await {
+            match Upstream::start(id, server_config, run_id).await {
                 Ok(upstream) => {
                     self.logger.info(
                         "proxy.server.ready",
@@ -140,11 +151,25 @@ impl Proxy {
             tools
                 .add_server(&upstream.id, &upstream.tools)
                 .map_err(std::io::Error::other)?;
+            // The server's box, for the replay page. `servers[...]` looks
+            // the settings up by ID; the ID came from that same map, so it
+            // is always there.
+            let settings = &self.config.servers[&upstream.id];
+            // A boxed server with no `sandbox_network` line gets none.
+            let network = if settings.sandbox.is_some() {
+                Some(settings.sandbox_network.unwrap_or_default())
+            } else {
+                None
+            };
             summaries.push(json!({
                 "id": upstream.id,
                 "command": upstream.command.join(" "),
                 "server": upstream.info,
                 "tools": upstream.tools.len(),
+                "sandbox": settings.sandbox,
+                "sandbox_image": settings.sandbox_image,
+                "sandbox_network": network,
+                "sandbox_folders": settings.sandbox_folders,
             }));
         }
         self.logger.info(
@@ -170,7 +195,13 @@ impl Proxy {
         // keeps its stdin (to write calls) and its process handle.
         let mut stdins: BTreeMap<String, ChildStdin> = BTreeMap::new();
         let mut children: Vec<(String, Child)> = Vec::new();
+        // The container guards stay here until the run ends; dropping them
+        // removes the containers (see `ContainerGuard`).
+        let mut containers = Vec::new();
         for upstream in upstreams {
+            if let Some(container) = upstream.container {
+                containers.push(container);
+            }
             // `upstream` is moved apart here: its fields go to three new
             // owners. Rust lets you take a struct to pieces like this as
             // long as each piece ends up with exactly one owner.
@@ -333,6 +364,9 @@ impl Proxy {
                 let _ = child.kill().await;
             }
         }
+        // Remove any container still there. Happens on its own when
+        // `containers` goes out of scope; written out so it's easy to see.
+        drop(containers);
         Ok(())
     }
 }

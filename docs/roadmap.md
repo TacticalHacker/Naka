@@ -13,12 +13,12 @@ The milestones and their goals come from the original plan. The task lists and "
 | 0. Docs and design | Now | Mostly done: ADR 0002 still open |
 | 1. Proxy and logging | 1-2 | Mostly done: several servers over stdio; HTTP and the audit log entry left |
 | 2. Allow-lists, approvals and secrets | 3-4 | Started early: allow-list, path rules and approvals for one agent |
-| 3. Sandbox and WASM rule plugins | 5-6 | Not started |
+| 3. Sandbox and WASM rule plugins | 5-6 | Started: Docker sandbox per server |
 | 4. Replay page and launch | 7-8 | Started early: local replay page |
 
 How Naka will be shipped, and why it's self-hosted, is in [infra.md](infra.md).
 
-**Order of work** (proposed in [ADR 0009](decisions/0009-scope-and-sandbox.md), until Nikhil has reviewed it): several servers behind one Naka (done), then approvals (done), then the sandbox, then WASM rule plugins.
+**Order of work** (proposed in [ADR 0009](decisions/0009-scope-and-sandbox.md), until Nikhil has reviewed it): several servers behind one Naka (done), then approvals (done), then the sandbox (Docker started), then WASM rule plugins.
 
 Update this table whenever a milestone starts or finishes.
 
@@ -72,10 +72,10 @@ Proposed tasks:
 
 Proposed tasks, sandbox first ([ADR 0009](decisions/0009-scope-and-sandbox.md)):
 
-- [ ] Optional `sandbox` line per server in `naka.toml`, with the folders and network it may use. Naka writes the container command.
-- [ ] Docker first; gVisor later (Linux only)
-- [ ] A start-up warning for every server without a sandbox
-- [ ] The log and replay page show which box each call ran in, so cards can say "blocked by rule" or "blocked by box"
+- [x] Optional `sandbox` line per server in `naka.toml`, with the folders and network it may use. Naka writes the container command.
+- [ ] Docker first; gVisor later (Linux only). Docker works.
+- [x] A start-up warning for every server without a sandbox
+- [ ] The log and replay page show which box each call ran in, so cards can say "blocked by rule" or "blocked by box". The replay page shows each server's box, and a server error from a boxed server says the box may be the cause. Telling a box block apart from other server errors for sure is still open.
 
 Then the plugins ([ADR 0002](decisions/0002-policy-rules-as-wasm-plugins.md), still proposed):
 
