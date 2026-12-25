@@ -75,7 +75,7 @@ Proposed tasks:
 Proposed tasks, sandbox first ([ADR 0009](decisions/0009-scope-and-sandbox.md)):
 
 - [x] Optional `sandbox` line per server in `naka.toml`, with the folders and network it may use. Naka writes the container command.
-- [ ] Docker first; gVisor later (Linux only). Docker works.
+- [x] Docker first, then gVisor (`sandbox = "gvisor"`, Linux only)
 - [x] A start-up warning for every server without a sandbox
 - [ ] The log and replay page show which box each call ran in, so cards can say "blocked by rule" or "blocked by box". The replay page shows each server's box, and a server error from a boxed server says the box may be the cause. Telling a box block apart from other server errors for sure is still open.
 

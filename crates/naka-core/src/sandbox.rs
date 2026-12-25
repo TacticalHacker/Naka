@@ -25,15 +25,21 @@
 
 use serde::{Deserialize, Serialize};
 
-/// Which kind of box. Only Docker for now; gVisor comes later (ADR 0009).
+/// Which kind of box (ADR 0009).
 ///
-/// When gVisor is added as a second case, every `match` on this enum stops
-/// compiling until it handles gVisor too. That's how Rust makes sure no
-/// part of Naka forgets the new box.
+/// Adding gVisor as a second case made every `match` on this enum stop
+/// compiling until it handled gVisor too. That's how Rust makes sure no
+/// part of Naka forgets a new kind.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum SandboxKind {
+    /// A plain Docker container.
     Docker,
+    /// A Docker container run by gVisor (`runsc`), which puts its own
+    /// kernel between the server and yours, so a hole in the Linux kernel
+    /// is much harder to use. Linux only; `runsc` must be installed and
+    /// registered with Docker.
+    Gvisor,
 }
 
 /// What network the box gets.
@@ -71,6 +77,7 @@ pub fn container_name(run_id: u64, server: &str) -> String {
 /// `folders` and `server_command` must already have `~` expanded: Docker
 /// needs full paths, and no shell runs in between to expand them.
 pub fn docker_command(
+    kind: SandboxKind,
     name: &str,
     image: &str,
     network: Network,
@@ -96,6 +103,11 @@ pub fn docker_command(
         "--security-opt".to_string(),
         "no-new-privileges".to_string(),
     ];
+    // gVisor is a different "runtime" for the same `docker run`.
+    if kind == SandboxKind::Gvisor {
+        command.push("--runtime".to_string());
+        command.push("runsc".to_string());
+    }
     for folder in folders {
         command.push("-v".to_string());
         command.push(format!("{folder}:{folder}"));
@@ -157,6 +169,7 @@ mod tests {
     #[test]
     fn writes_the_docker_command() {
         let command = docker_command(
+            SandboxKind::Docker,
             "naka-7-files",
             "naka-files",
             Network::None,
@@ -179,12 +192,41 @@ mod tests {
     #[test]
     fn no_network_unless_asked() {
         assert_eq!(Network::default(), Network::None);
-        let command = docker_command("n", "img", Network::Bridge, &[], &[], &["s".to_string()]);
+        let command = docker_command(
+            SandboxKind::Docker,
+            "n",
+            "img",
+            Network::Bridge,
+            &[],
+            &[],
+            &["s".to_string()],
+        );
         assert!(command.join(" ").contains("--network bridge"));
     }
 
     #[test]
     fn names_containers_by_run_and_server() {
         assert_eq!(container_name(1766, "files"), "naka-1766-files");
+    }
+}
+
+#[cfg(test)]
+mod gvisor_tests {
+    use super::*;
+
+    #[test]
+    fn gvisor_adds_the_runsc_runtime() {
+        let command = docker_command(
+            SandboxKind::Gvisor,
+            "n",
+            "img",
+            Network::None,
+            &[],
+            &[],
+            &["s".to_string()],
+        );
+        let joined = command.join(" ");
+        assert!(joined.contains("--runtime runsc"), "{joined}");
+        assert!(joined.contains("--network none"), "{joined}");
     }
 }
