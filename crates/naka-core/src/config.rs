@@ -197,13 +197,15 @@ impl ServerConfig {
         // there is one, so `unwrap_or_default` never actually kicks in.
         match self.sandbox {
             None => server_command,
-            Some(SandboxKind::Docker) => {
+            // Docker or gVisor: both are a `docker run`.
+            Some(kind) => {
                 let home = home_dir();
                 let mut folders = Vec::new();
                 for folder in &self.sandbox_folders {
                     folders.push(expand_arg(folder, home.as_deref()));
                 }
                 docker_command(
+                    kind,
                     &container_name(run_id, id),
                     self.sandbox_image.as_deref().unwrap_or_default(),
                     self.sandbox_network.unwrap_or_default(),
@@ -227,6 +229,11 @@ impl ServerConfig {
                 ));
             }
             return Ok(());
+        }
+        if self.sandbox == Some(SandboxKind::Gvisor) && !cfg!(target_os = "linux") {
+            return Err(format!(
+                "server `{id}`: sandbox = \"gvisor\" works on Linux only; use \"docker\" here"
+            ));
         }
         match &self.sandbox_image {
             Some(image) if !image.trim().is_empty() => {}

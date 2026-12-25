@@ -53,7 +53,7 @@ approval_timeout_minutes = 5
 | --- | --- | --- | --- |
 | `command` | string | Yes | The program to run, such as `pnpm`. On Windows, a name with no extension is also looked for with each extension in `PATHEXT`, so `pnpm` finds `pnpm.cmd`. |
 | `args` | list of strings | No (default empty) | Its arguments. A leading `~/` (or a lone `~`) is turned into your home folder, since Naka runs the program directly, without a shell to do it. The home folder is `HOME`, or `USERPROFILE` on Windows, where `~\` works too. |
-| `sandbox` | string | No | `"docker"` runs the server inside a Docker container. Leave it out to run the server straight on your computer. See [Sandbox](#sandbox). |
+| `sandbox` | string | No | `"docker"` runs the server inside a Docker container. `"gvisor"` does the same with gVisor's `runsc` runtime, a stronger box (Linux only; install `runsc` and register it with Docker first). Leave it out to run the server straight on your computer. See [Sandbox](#sandbox). |
 | `sandbox_image` | string | With `sandbox` | The Docker image that has the server installed. |
 | `sandbox_folders` | list of strings | No (default empty) | The only folders the boxed server can see. Start each with `/` or `~/`. Not on Windows yet. |
 | `sandbox_network` | string | No (default `"none"`) | `"none"`: no network at all. `"bridge"`: Docker's usual network, with internet access. |
