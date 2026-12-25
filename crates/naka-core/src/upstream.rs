@@ -47,10 +47,33 @@ pub struct Upstream {
     pub lines: Lines<BufReader<ChildStdout>>,
 }
 
+/// Every way starting a server can fail. Each message finishes the
+/// sentence "server [files] ...", which `NakaError` puts in front.
+#[derive(Debug, thiserror::Error)]
+pub enum StartError {
+    #[error("could not run [{command}]: {source}")]
+    Spawn {
+        command: String,
+        #[source]
+        source: std::io::Error,
+    },
+    #[error("did not finish starting within [{seconds}]s")]
+    TimedOut { seconds: u64 },
+    #[error("stopped before answering [{method}]")]
+    Stopped { method: String },
+    #[error("answered [{method}] with an error: {message}")]
+    Refused { method: String, message: String },
+    #[error("could not talk to it: {0}")]
+    Pipe(#[source] std::io::Error),
+}
+
 impl Upstream {
-    /// Starts the server for `id` and gets it ready. Fails with a sentence
-    /// saying what went wrong.
-    pub async fn start(id: &str, config: &ServerConfig, run_id: u64) -> Result<Upstream, String> {
+    /// Starts the server for `id` and gets it ready.
+    pub async fn start(
+        id: &str,
+        config: &ServerConfig,
+        run_id: u64,
+    ) -> Result<Upstream, StartError> {
         let started = Instant::now();
         // The server's own command, or the `docker run` that boxes it.
         let command = config.launch_line(run_id, id);
@@ -72,7 +95,10 @@ impl Upstream {
             // If Naka stops, stop the server too.
             .kill_on_drop(true)
             .spawn()
-            .map_err(|e| format!("could not run [{}]: {e}", command.join(" ")))?;
+            .map_err(|source| StartError::Spawn {
+                command: command.join(" "),
+                source,
+            })?;
         let stdin = child.stdin.take().expect("stdin was piped above");
         let stdout = child.stdout.take().expect("stdout was piped above");
 
@@ -88,10 +114,9 @@ impl Upstream {
         let (info, tools) = match ready {
             Ok(result) => result?,
             Err(_) => {
-                return Err(format!(
-                    "did not finish starting within [{}]s",
-                    START_TIMEOUT.as_secs()
-                ));
+                return Err(StartError::TimedOut {
+                    seconds: START_TIMEOUT.as_secs(),
+                });
             }
         };
 
@@ -119,7 +144,7 @@ struct Handshake {
 impl Handshake {
     /// initialize, then initialized, then tools/list (page by page).
     /// Returns the server's name and version, and its tools.
-    async fn run(&mut self) -> Result<(Option<String>, Vec<Value>), String> {
+    async fn run(&mut self) -> Result<(Option<String>, Vec<Value>), StartError> {
         // No client capabilities: Naka can't answer requests such as
         // `roots/list` for the agent yet, so it doesn't offer to.
         let init = self
@@ -161,7 +186,7 @@ impl Handshake {
 
     /// Sends a request and waits for its answer, skipping anything else the
     /// server says in between (log notifications, for example).
-    async fn request(&mut self, method: &str, params: Value) -> Result<Value, String> {
+    async fn request(&mut self, method: &str, params: Value) -> Result<Value, StartError> {
         let id = self.next_id;
         self.next_id += 1;
         self.send(json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }))
@@ -170,8 +195,12 @@ impl Handshake {
         loop {
             let line = match self.lines.next_line().await {
                 Ok(Some(line)) => line,
-                Ok(None) => return Err(format!("stopped before answering [{method}]")),
-                Err(e) => return Err(format!("could not read its answer to [{method}]: {e}")),
+                Ok(None) => {
+                    return Err(StartError::Stopped {
+                        method: method.to_string(),
+                    });
+                }
+                Err(e) => return Err(StartError::Pipe(e)),
             };
             // Not JSON (some servers print a banner): skip it.
             let Ok(msg) = serde_json::from_str::<Value>(&line) else {
@@ -192,22 +221,24 @@ impl Handshake {
                 continue;
             }
             if let Some(error) = msg["error"]["message"].as_str() {
-                return Err(format!("answered [{method}] with an error: {error}"));
+                return Err(StartError::Refused {
+                    method: method.to_string(),
+                    message: error.to_string(),
+                });
             }
             return Ok(msg["result"].clone());
         }
     }
 
-    async fn send(&mut self, message: Value) -> Result<(), String> {
+    async fn send(&mut self, message: Value) -> Result<(), StartError> {
         let line = format!("{message}\n");
+        // `StartError::Pipe` is the case's constructor, used as a function:
+        // `map_err(StartError::Pipe)` wraps the io::Error in that case.
         self.stdin
             .write_all(line.as_bytes())
             .await
-            .map_err(|e| format!("could not write to it: {e}"))?;
-        self.stdin
-            .flush()
-            .await
-            .map_err(|e| format!("could not write to it: {e}"))
+            .map_err(StartError::Pipe)?;
+        self.stdin.flush().await.map_err(StartError::Pipe)
     }
 }
 

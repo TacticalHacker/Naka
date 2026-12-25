@@ -34,6 +34,7 @@ use tokio::time::Instant;
 
 use crate::clock::SystemClock;
 use crate::config::Config;
+use crate::error::NakaError;
 use crate::gateway::{Gateway, Step};
 use crate::logger::Logger;
 use crate::message_log::LogWriter;
@@ -100,7 +101,7 @@ impl Proxy {
     /// **Never print to stdout anywhere in Naka.** Stdout is the MCP channel
     /// back to the agent, so a stray `println!` would arrive as a broken
     /// message. Use the log file, or the logger (stderr), for people.
-    pub async fn run(self) -> std::io::Result<()> {
+    pub async fn run(self) -> Result<(), NakaError> {
         // Start every server, one after the other, in server ID order. If
         // any fails, Naka refuses to start: better a clear error now than an
         // agent that's quietly missing tools.
@@ -137,8 +138,11 @@ impl Proxy {
                     );
                     upstreams.push(upstream);
                 }
-                Err(problem) => {
-                    return Err(std::io::Error::other(format!("server [{id}] {problem}")));
+                Err(source) => {
+                    return Err(NakaError::ServerStart {
+                        server: id.clone(),
+                        source,
+                    });
                 }
             }
         }
@@ -148,9 +152,7 @@ impl Proxy {
         let mut tools = ToolTable::new();
         let mut summaries = Vec::new();
         for upstream in &upstreams {
-            tools
-                .add_server(&upstream.id, &upstream.tools)
-                .map_err(std::io::Error::other)?;
+            tools.add_server(&upstream.id, &upstream.tools)?;
             // The server's box, for the replay page. `servers[...]` looks
             // the settings up by ID; the ID came from that same map, so it
             // is always there.
@@ -184,9 +186,18 @@ impl Proxy {
         );
 
         let total_tools = tools.listing().len();
-        let mut log = LogWriter::open(&self.log_path, self.logger.run_id()).await?;
+        // The same error for both steps: the log couldn't be opened or
+        // written. A closure (`|source| ...`) builds it, with the path.
+        let log_error = |source| NakaError::Log {
+            path: self.log_path.clone(),
+            source,
+        };
+        let mut log = LogWriter::open(&self.log_path, self.logger.run_id())
+            .await
+            .map_err(log_error)?;
         log.write_start(&self.agent, &self.config_path, &summaries)
-            .await?;
+            .await
+            .map_err(log_error)?;
 
         // One channel for every event. `unbounded` means senders never wait;
         // fine here, since the loop keeps up with a handful of pipes.

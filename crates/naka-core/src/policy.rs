@@ -1,7 +1,5 @@
 //! Decides whether an agent may call a tool.
 
-use std::fmt;
-
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -16,32 +14,15 @@ pub enum Decision {
 }
 
 /// Why a check could not run at all.
-#[derive(Debug, PartialEq)]
+///
+/// `Display` is Rust's version of `toString()` in Java/TS: the sentence a
+/// human reads. We used to write it by hand here; `thiserror` now writes it
+/// from the `#[error]` line, along with the `std::error::Error` marker.
+#[derive(Debug, PartialEq, thiserror::Error)]
 pub enum PolicyError {
+    #[error("no rules exist for agent `{0}`, so every call is refused")]
     UnknownAgent(String),
 }
-
-// `Display` is Rust's version of `toString()` in Java/TS: it decides what
-// `format!("{e}")` prints. `Debug` (from the derive above) is the developer
-// view, like a JSON dump; `Display` is the sentence a human reads. Rust never
-// makes one up for you, so you write it once per type.
-impl fmt::Display for PolicyError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            PolicyError::UnknownAgent(agent) => {
-                write!(
-                    f,
-                    "no rules exist for agent `{agent}`, so every call is refused"
-                )
-            }
-        }
-    }
-}
-
-// An empty `impl` is enough: `std::error::Error` has default methods for
-// everything. Implementing it marks PolicyError as "a real error type", so it
-// can be returned anywhere Rust expects an error (more on that in config.rs).
-impl std::error::Error for PolicyError {}
 
 /// One agent and the tools it may call.
 ///
