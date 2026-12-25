@@ -81,7 +81,7 @@ Proposed tasks, sandbox first ([ADR 0009](decisions/0009-scope-and-sandbox.md)):
 
 Then the plugins ([ADR 0002](decisions/0002-policy-rules-as-wasm-plugins.md), still proposed):
 
-- [ ] Define the plugin interface: what a rule sees and what it can answer
+- [ ] Define the plugin interface: what a rule sees and what it can answer. A first draft is in [plugin-interface.md](architecture/plugin-interface.md) (Proposed).
 - [ ] Run plugins in a sandbox with time and memory limits
 - [ ] Example rules: "no deletes outside 9 AM to 6 PM", "mail only to company addresses", "mask card numbers"
 - [ ] Guide to writing a plugin, in Rust and one other language
@@ -96,7 +96,7 @@ Proposed tasks:
 
 - [ ] Web page that lists sessions and replays each call in order. An early local version exists: `naka replay` shows each call, who decided, why and which rule (see [contributing.md](contributing.md#see-the-replay-page)).
 - [ ] Five-minute quick-start guide, tested by someone who hasn't seen the project
-- [ ] Release binaries for macOS, Linux and Windows, plus Homebrew and crates.io (plan in [infra.md](infra.md))
+- [ ] Release binaries for macOS, Linux and Windows, plus Homebrew and crates.io (plan in [infra.md](infra.md); tool proposed in [ADR 0010](decisions/0010-releases-with-dist.md))
 - [ ] Launch post
 - [ ] Tactical Hacker demo video showing use cases 2 and 6
 

@@ -12,6 +12,7 @@ This folder is the long-term memory of the project. It is written for people fir
 | [architecture.html](architecture.html) | One page with the architecture diagram and a step-through of a tool call; open it in a browser | When the request flow changes |
 | [architecture/overview.md](architecture/overview.md) | Components, request flow, open design questions | As the design firms up |
 | [architecture/security-model.md](architecture/security-model.md) | What Naka defends against, and what it doesn't | As the design firms up |
+| [architecture/plugin-interface.md](architecture/plugin-interface.md) | **Proposed** design for WASM rule plugins: what a plugin sees and answers | Until ADR 0002 is agreed |
 | [decisions/](decisions/README.md) | Decision records (ADRs): one file per big choice, never rewritten | When a big choice is made |
 | [glossary.md](glossary.md) | Words used across the project | When a new term appears |
 | [contributing.md](contributing.md) | How we branch, review, commit and keep docs current | Rarely |
