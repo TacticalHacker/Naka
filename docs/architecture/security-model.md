@@ -20,7 +20,7 @@
 | Runaway agent | A loop calls a paid API 4,000 times | Per-agent, per-tool rate limits |
 | "Who did this?" | A file deleted at 2 AM, nobody knows how | Audit log with agent, tool, inputs, result |
 | A buggy or malicious rule plugin | A plugin hangs or tries to read files | WASM sandbox with no file or network access by default, time and memory limits, deny on failure |
-| A buggy or hostile MCP server | A file server allowed one folder reads others, or sends data to the internet | Optional Docker sandbox per server, limiting its folders and network ([ADR 0009](../decisions/0009-scope-and-sandbox.md), proposed; Docker works today) |
+| A buggy or hostile MCP server | A file server allowed one folder reads others, or sends data to the internet | Optional Docker sandbox per server, limiting its folders and network ([ADR 0009](../decisions/0009-scope-and-sandbox.md); Docker works today) |
 | Sensitive data sent to the model | A tool result contains card numbers | Plugins that mask results (later milestone) |
 
 ## What Naka does not protect against

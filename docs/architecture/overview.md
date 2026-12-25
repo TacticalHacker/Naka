@@ -89,12 +89,12 @@ These need answers, ideally as decision records. Those marked *blocks M1* should
 | # | Question | Notes |
 | --- | --- | --- |
 | 1 | Which MCP transports do we support first? *(blocks M1)* | Decided in [ADR 0003](../decisions/0003-mcp-transports.md): stdio and Streamable HTTP on both sides, protocol 2026-07-28 with 2025-11-25 fallback. |
-| 2 | Use an existing Rust MCP library, or write our own protocol layer? *(blocks M1)* | Decided in [ADR 0004](../decisions/0004-use-official-rust-mcp-sdk.md): the official SDK, rmcp, after a short spike. The code forwards raw JSON instead; [ADR 0011](../decisions/0011-forward-raw-json-without-rmcp.md) proposes keeping that for stdio. |
+| 2 | Use an existing Rust MCP library, or write our own protocol layer? *(blocks M1)* | Decided in [ADR 0004](../decisions/0004-use-official-rust-mcp-sdk.md): the official SDK, rmcp, after a short spike. Superseded by [ADR 0011](../decisions/0011-forward-raw-json-without-rmcp.md): raw JSON over stdio, rmcp maybe for HTTP later. |
 | 3 | Which async runtime and HTTP stack? *(blocks M1)* | Decided in [ADR 0005](../decisions/0005-async-runtime-and-http-stack.md): Tokio, axum and reqwest. |
 | 4 | How do we name merged tools so two servers can't clash? *(blocks M1)* | Decided in [ADR 0006](../decisions/0006-tool-naming.md): always `server__tool`; refuse to start on a clash. |
 | 5 | Config file format? *(blocks M1)* | Decided in [ADR 0007](../decisions/0007-config-format.md): TOML, unknown keys are an error. |
 | 6 | Where is the audit log stored? | A file (for example JSON Lines) first, maybe SQLite later. |
 | 7 | How do agents identify themselves? | A key per agent, in a header or connection setting. |
 | 8 | Where do secrets come from? | Environment variables first; files or a secret manager later. |
-| 9 | Which WASM runtime and plugin interface? | See [ADR 0002](../decisions/0002-policy-rules-as-wasm-plugins.md); a proposed interface is in [plugin-interface.md](plugin-interface.md). |
+| 9 | Which WASM runtime and plugin interface? | See [ADR 0002](../decisions/0002-policy-rules-as-wasm-plugins.md); Extism, with the interface in [plugin-interface.md](plugin-interface.md). |
 | 10 | How are MCP features beyond tools handled (resources, prompts, sampling)? | Pass through, block, or apply rules? |
