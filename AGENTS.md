@@ -6,7 +6,7 @@ Instructions for AI coding agents working in this repository. Humans should star
 
 Naka is a gateway written in Rust that sits between AI agents and MCP servers. It gives agents one endpoint for all tools, enforces per-agent allow-lists and rate limits, injects secrets so agents never hold them, runs custom rules as WebAssembly plugins, and records every tool call in an audit log that can be replayed.
 
-**Current state: milestone 1 is in progress.** The code is a working stdio proxy in front of the MCP servers listed in `naka.toml`: it merges their tools into one list, sends each call to the right server, checks each tool call's name against the allow-list in `naka.toml`, and the file paths in its arguments against any path rules, holds `needs_approval` calls until the person allows them in the agent's app, refuses anything it can't read, and logs every message to `/tmp/naka.log` (`%TEMP%\naka.log` on Windows) as JSON lines, which `naka replay` shows as a local web page. Check [docs/roadmap.md](docs/roadmap.md) for the current milestone before starting work.
+**Current state: milestone 1 is in progress.** The code is a working stdio proxy in front of the MCP servers listed in `naka.toml`: it merges their tools into one list, sends each call to the right server, checks each tool call's name against the allow-list in `naka.toml`, and the file paths in its arguments against any path rules, holds `needs_approval` calls until the person allows them in the agent's app, hides tools the agent can't use from its tool list, can run each server in an optional Docker sandbox, refuses anything it can't read, and logs every message as JSON lines to `/tmp/naka.log` (`%TEMP%\naka.log` on Windows) or the `[naka] log_file`, which `naka replay` shows as a local web page. End-to-end tests run the real program against `naka-fake-server`. Not built yet: HTTP, agent keys, secrets, rate limits and WASM plugins. Check [docs/roadmap.md](docs/roadmap.md) for the current milestone before starting work.
 
 ## Learning mode
 
@@ -46,7 +46,9 @@ Claude Code users get the same approach from the `rust-learning` skill in `.clau
 | `docs/vision.md` | Problem, users, goals, non-goals, use cases. |
 | `docs/roadmap.md` | Milestones and task checklists. |
 | `docs/infra.md` | How Naka is shipped and where it runs (self-hosted only, ADR 0008). |
+| `docs/architecture.html` | Self-contained page: architecture diagram and a step-through of one tool call. Update it when the request flow changes. |
 | `docs/architecture/overview.md` | Components, request flow, open questions. |
+| `docs/architecture/plugin-interface.md` | **Proposed** design for WASM rule plugins (ADR 0002). No code yet. |
 | `docs/architecture/security-model.md` | Threats handled and not handled. |
 | `docs/decisions/` | Decision records (ADRs). Accepted ones are binding. |
 | `docs/glossary.md` | Project vocabulary. Use these terms. |

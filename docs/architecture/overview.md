@@ -1,10 +1,12 @@
 # Architecture overview
 
-> Status: Draft · Last updated: 2026-12-22
+> Status: Draft · Last updated: 2026-12-25
 
 **Everything on this page is proposed.** The only code so far is an early stdio proxy in front of several servers; what it does today is listed in the [security model](security-model.md#what-the-code-does-today). This page describes the shape we're aiming for, so that milestone 1 starts in the right direction. Settled choices are recorded in [decisions/](../decisions/README.md).
 
 ## How it works today
+
+For a diagram you can step through, open [architecture.html](../architecture.html) in a browser.
 
 The early proxy already shows the core idea:
 

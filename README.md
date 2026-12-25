@@ -85,7 +85,7 @@ You need [Rust](https://rustup.rs/), Node.js with [pnpm](https://pnpm.io/install
    ```bash
    cargo run -p naka -- replay
    ```
-   Then open http://127.0.0.1:7878.
+   Then open http://127.0.0.1:7878. If you set `[naka] log_file` in your config, run `cargo run -p naka -- replay naka.toml` instead, so the page reads that file.
 5. **Start `claude` in this folder** and ask it to use the naka tools. Claude sees every tool as `<server>__<tool>`, such as `files__read_text_file` and `memory__read_graph`. Try listing a folder in `~/Documents/Workspace` (allowed), reading a file somewhere else in Documents (denied: outside the folder), reading a `.env` file (denied: on the deny list), reading the notes graph (allowed, from the other server), or saving a note (held: Claude Code asks you whether to allow it). Each call shows up on the replay page, saying which server it was for, who decided, why, and which line of `naka.toml` decided it.
 
 ### On Windows
@@ -165,6 +165,7 @@ Details and progress: [docs/roadmap.md](docs/roadmap.md).
 | --- | --- |
 | [Vision](docs/vision.md) | Why Naka exists, who it's for, what it won't do |
 | [Roadmap](docs/roadmap.md) | What we're building, in what order |
+| [Architecture page](docs/architecture.html) | The flow of one tool call as a diagram you can step through. GitHub shows the HTML source, so open the file in a browser from your clone |
 | [Architecture](docs/architecture/overview.md) | How the pieces fit together |
 | [Shipping](docs/infra.md) | How Naka will be released and installed, and how cloud AI apps will reach it |
 | [Config reference](docs/reference/config.md) | Every key in `naka.toml` |
