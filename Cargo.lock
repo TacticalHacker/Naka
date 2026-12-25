@@ -262,6 +262,7 @@ name = "naka"
 version = "0.1.0"
 dependencies = [
  "naka-core",
+ "serde_json",
  "tokio",
 ]
 
@@ -275,6 +276,13 @@ dependencies = [
  "thiserror",
  "tokio",
  "toml",
+]
+
+[[package]]
+name = "naka-fake-server"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
 ]
 
 [[package]]

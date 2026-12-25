@@ -43,7 +43,7 @@ You need the stable Rust toolchain ([rustup](https://rustup.rs/)). For the try-i
 | To | Run | You should see |
 | --- | --- | --- |
 | Build | `cargo build` | `Finished` and a program at `target/debug/naka` (`target\debug\naka.exe` on Windows) |
-| Test | `cargo test` | `test result: ok` for each crate |
+| Test | `cargo test` | `test result: ok` for each crate. This includes `crates/naka/tests/end_to_end.rs`, which runs the real `naka` program in front of `naka-fake-server`, so it needs no Node.js or network. |
 | Lint | `cargo clippy --all-targets -- -D warnings` | No warnings |
 | Format | `cargo fmt` (or `cargo fmt --check` to only look) | No output when nothing needs changing |
 

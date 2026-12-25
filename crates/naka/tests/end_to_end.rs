@@ -1,0 +1,210 @@
+//! End-to-end tests: the real `naka` program, started the way Claude Code
+//! starts it, in front of a real (fake) MCP server.
+//!
+//! Each file in a crate's `tests/` folder is an *integration test*: Cargo
+//! builds it as a separate program that can only use the crate from the
+//! outside, the way a user would. Here that means running the `naka`
+//! binary itself. `env!("CARGO_BIN_EXE_naka")` is the path Cargo built it
+//! to, filled in while compiling.
+//!
+//! The server is `naka-fake-server` (in `crates/naka-fake-server`), so these
+//! tests need no Node.js and no network.
+
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output, Stdio};
+
+use serde_json::{Value, json};
+
+/// The `naka` program Cargo built for these tests.
+const NAKA: &str = env!("CARGO_BIN_EXE_naka");
+
+/// The fake server, built next to `naka`. A plain `cargo test` builds every
+/// program in the workspace, so it's normally there already; if a test run
+/// only built this crate, build it now.
+fn fake_server() -> PathBuf {
+    let dir = Path::new(NAKA).parent().expect("naka sits in a folder");
+    let path = dir.join(format!("naka-fake-server{}", std::env::consts::EXE_SUFFIX));
+    if !path.exists() {
+        // Cargo tells the tests where it lives through the CARGO variable.
+        let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_string());
+        let status = Command::new(cargo)
+            .args(["build", "-p", "naka-fake-server"])
+            .status()
+            .expect("cargo runs");
+        assert!(status.success(), "could not build naka-fake-server");
+    }
+    path
+}
+
+/// A fresh folder for one test, so tests running at the same time never
+/// share a config or log file.
+fn test_folder(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("naka-e2e-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp folder");
+    dir
+}
+
+/// Writes `naka.toml` into `dir`: the fake server as `fake`, a log file in
+/// `dir`, and the given rules. Paths go in TOML 'literal strings' (single
+/// quotes), where a backslash in a Windows path needs no escaping.
+fn write_config(dir: &Path, rules: &str) -> PathBuf {
+    let text = format!(
+        "[naka]\nlog_file = '{log}'\n\n[servers.fake]\ncommand = '{server}'\n\n{rules}\n",
+        log = dir.join("naka.log").display(),
+        server = fake_server().display(),
+    );
+    let path = dir.join("naka.toml");
+    std::fs::write(&path, text).expect("write config");
+    path
+}
+
+/// Runs `naka <config>`, sends `messages` as the agent would, hangs up, and
+/// returns what Naka printed. Every message goes before the hang-up, so
+/// this also checks that Naka waits for answers to calls already sent.
+fn run_naka(config: &Path, messages: &[Value]) -> Output {
+    let mut child = Command::new(NAKA)
+        .arg(config)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("naka starts");
+    let mut stdin = child.stdin.take().expect("stdin was piped");
+    for message in messages {
+        writeln!(stdin, "{message}").expect("write to naka");
+    }
+    // Dropping stdin closes it: the agent has hung up.
+    drop(stdin);
+    child.wait_with_output().expect("naka finishes")
+}
+
+/// Naka's answers, by the id the agent gave each request.
+fn answer(output: &Output, id: u64) -> Value {
+    let text = String::from_utf8_lossy(&output.stdout);
+    for line in text.lines() {
+        let message: Value = serde_json::from_str(line).expect("every stdout line is JSON");
+        if message["id"] == id {
+            return message;
+        }
+    }
+    panic!("no answer with id {id} in:\n{text}");
+}
+
+fn request(id: u64, method: &str, params: Value) -> Value {
+    json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params })
+}
+
+fn call(id: u64, tool: &str, arguments: Value) -> Value {
+    request(
+        id,
+        "tools/call",
+        json!({ "name": tool, "arguments": arguments }),
+    )
+}
+
+#[test]
+fn routes_calls_checks_rules_and_waits_for_answers() {
+    let dir = test_folder("routes");
+    let config = write_config(
+        &dir,
+        r#"[[agents]]
+agent = "claude"
+allowed_tools = ["fake/echo", "fake/slow"]"#,
+    );
+    let output = run_naka(
+        &config,
+        &[
+            request(
+                0,
+                "initialize",
+                json!({ "protocolVersion": "2025-06-18", "capabilities": {} }),
+            ),
+            json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }),
+            request(1, "tools/list", json!({})),
+            call(2, "fake__echo", json!({ "text": "hello" })),
+            call(3, "fake__add", json!({ "a": 2, "b": 3 })),
+            call(4, "fake__slow", json!({})),
+        ],
+    );
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+
+    // Both pages of tools were read, and `add` is hidden: no rule allows it.
+    let mut names = Vec::new();
+    for tool in answer(&output, 1)["result"]["tools"].as_array().unwrap() {
+        names.push(tool["name"].as_str().unwrap().to_string());
+    }
+    assert_eq!(names, ["fake__echo", "fake__slow"]);
+
+    // Allowed: reached the server and came back.
+    assert_eq!(answer(&output, 2)["result"]["content"][0]["text"], "hello");
+
+    // Denied: Naka answered, the server never saw it.
+    let denied = answer(&output, 3);
+    assert_eq!(denied["result"]["isError"], true);
+    let text = denied["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(text.starts_with("Naka denied this call"), "{text}");
+
+    // Sent just before the hang-up and slow to answer, but not lost.
+    assert_eq!(answer(&output, 4)["result"]["content"][0]["text"], "done");
+
+    // The log starts with the run's details, including the server.
+    let log = std::fs::read_to_string(dir.join("naka.log")).expect("log written");
+    let first: Value = serde_json::from_str(log.lines().next().unwrap()).unwrap();
+    assert_eq!(first["direction"], "session_start");
+    assert_eq!(
+        first["message"]["servers"][0]["server"],
+        "fake-server 1.0.0"
+    );
+    assert_eq!(first["message"]["servers"][0]["tools"], 3);
+}
+
+#[test]
+fn refuses_to_start_with_a_broken_config() {
+    let dir = test_folder("broken");
+    let config = dir.join("naka.toml");
+    std::fs::write(
+        &config,
+        "[[agents]]\nagent = \"claude\"\nallowed_tools = []\n",
+    )
+    .unwrap();
+    let output = run_naka(&config, &[]);
+    // Exit code 2 means "you started me wrong", as the usage message does.
+    assert_eq!(output.status.code(), Some(2));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("naka.config.failed"), "{stderr}");
+    assert!(output.stdout.is_empty(), "stdout is only for MCP messages");
+}
+
+#[test]
+fn says_which_server_could_not_start() {
+    let dir = test_folder("no-server");
+    let config = dir.join("naka.toml");
+    let text = format!(
+        "[naka]\nlog_file = '{}'\n\n[servers.ghost]\ncommand = 'no-such-program-for-naka'\n\n\
+         [[agents]]\nagent = \"claude\"\nallowed_tools = []\n",
+        dir.join("naka.log").display()
+    );
+    std::fs::write(&config, text).unwrap();
+    let output = run_naka(&config, &[]);
+    assert_eq!(output.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("server [ghost] could not run"), "{stderr}");
+}
+
+#[test]
+fn explains_the_old_command_line() {
+    // Before several servers, the server's command came after the config.
+    let output = Command::new(NAKA)
+        .args(["naka.toml", "npx", "some-server"])
+        .output()
+        .expect("naka runs");
+    assert_eq!(output.status.code(), Some(2));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("[servers.<id>]"), "{stderr}");
+}

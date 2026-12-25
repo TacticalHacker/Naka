@@ -1,0 +1,11 @@
+[package]
+name = "naka-fake-server"
+version = "0.1.0"
+edition = "2024"
+license.workspace = true
+description = "A tiny MCP server used only by Naka's end-to-end tests."
+# Never published: it exists for `crates/naka/tests`.
+publish = false
+
+[dependencies]
+serde_json = "1.0.157"
