@@ -24,7 +24,8 @@
 //!                         Naka ── tools/call ──> server   (now it runs)
 //! ```
 //!
-//! A "no", a closed question, or no answer within 10 minutes refuses the
+//! A "no", a closed question, or no answer in time (10 minutes unless
+//! `[naka] approval_timeout_minutes` says otherwise) refuses the
 //! call. An app that can't ask gets the refusal straight away, as before.
 //!
 //! Like `gate.rs`, this file does no reading or writing. Each method takes
@@ -49,9 +50,6 @@ use crate::router::{Route, ToolTable};
 /// MCP versions Naka knows. Naka only relies on parts that are the same in
 /// all of them (the handshake, `tools/list`, `tools/call`).
 const KNOWN_PROTOCOL_VERSIONS: [&str; 4] = ["2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"];
-
-/// How long a held call waits for the person before Naka refuses it.
-const APPROVAL_TIMEOUT_MS: u64 = 10 * 60 * 1000;
 
 /// Arguments longer than this are cut short in the approval question, so a
 /// large file write doesn't flood the screen. The full call is in the log.
@@ -128,6 +126,9 @@ pub struct Gateway {
     /// Clock, decided when the program runs": the real clock in Naka, a fake
     /// one in tests. Like a field typed with a Java interface.
     clock: Box<dyn Clock>,
+    /// How long a held call waits for the person, from `[naka]
+    /// approval_timeout_minutes`.
+    approval_timeout_ms: u64,
 }
 
 impl Gateway {
@@ -136,6 +137,7 @@ impl Gateway {
         rules: Vec<AgentRule>,
         agent: &str,
         clock: Box<dyn Clock>,
+        approval_timeout_ms: u64,
     ) -> Gateway {
         Gateway {
             tools,
@@ -147,6 +149,7 @@ impl Gateway {
             can_ask: false,
             held: HashMap::new(),
             clock,
+            approval_timeout_ms,
         }
     }
 
@@ -387,7 +390,7 @@ impl Gateway {
             "id": question_id,
             "method": "elicitation/create",
             "params": {
-                "message": question_text(&self.agent, &route, &msg["params"]["arguments"], &rule),
+                "message": question_text(&self.agent, &route, &msg["params"]["arguments"], &rule, &self.wait_text()),
                 // The form: one tick box. The person has to tick it *and*
                 // accept, so a stray Enter on the form doesn't allow the call.
                 "requestedSchema": {
@@ -492,21 +495,28 @@ impl Gateway {
         let now = self.clock.now_ms();
         let mut expired = Vec::new();
         for (question, held) in &self.held {
-            if now.saturating_sub(held.asked_at_ms) >= APPROVAL_TIMEOUT_MS {
+            if now.saturating_sub(held.asked_at_ms) >= self.approval_timeout_ms {
                 expired.push(question.clone());
             }
         }
         // Oldest first, so the log reads in order.
         expired.sort();
+        let why = format!("nobody answered within {}", self.wait_text());
         let mut steps = Vec::new();
         for question in expired {
-            steps.extend(self.answer_held(
-                &question,
-                Approval::NoAnswer,
-                "nobody answered within 10 minutes",
-            ));
+            steps.extend(self.answer_held(&question, Approval::NoAnswer, &why));
         }
         steps
+    }
+
+    /// The time limit in words, such as "10 minutes".
+    fn wait_text(&self) -> String {
+        let minutes = self.approval_timeout_ms / 60_000;
+        if minutes == 1 {
+            "1 minute".to_string()
+        } else {
+            format!("{minutes} minutes")
+        }
     }
 
     /// Takes back a question nobody needs answered any more, and refuses its
@@ -683,7 +693,7 @@ fn refuse_held(held: &Held, text: &str) -> Vec<Step> {
 }
 
 /// The question the person reads in their app.
-fn question_text(agent: &str, route: &Route, arguments: &Value, rule: &str) -> String {
+fn question_text(agent: &str, route: &Route, arguments: &Value, rule: &str, wait: &str) -> String {
     let mut shown = if arguments.is_null() {
         "(none)".to_string()
     } else {
@@ -700,7 +710,7 @@ fn question_text(agent: &str, route: &Route, arguments: &Value, rule: &str) -> S
          Arguments: {shown}\n\n\
          Your naka.toml says this needs your OK ({rule}). \
          Tick Allow and accept to run it, or decline to refuse it. \
-         Naka refuses it if nobody answers within 10 minutes.",
+         Naka refuses it if nobody answers within {wait}.",
         route.tool, route.server
     )
 }
@@ -744,6 +754,9 @@ mod tests {
     use super::*;
     use std::cell::Cell;
     use std::rc::Rc;
+
+    /// The approval time limit the tests use.
+    const TEN_MINUTES: u64 = 10 * 60 * 1000;
 
     /// A clock a test can move by hand.
     ///
@@ -796,7 +809,7 @@ mod tests {
             needs_approval: vec!["memory/create_entities".to_string()],
             path_rules: vec![],
         }];
-        Gateway::new(tools, rules, "claude", Box::new(clock))
+        Gateway::new(tools, rules, "claude", Box::new(clock), TEN_MINUTES)
     }
 
     /// The handshake from an app that can show questions to the person.
@@ -886,7 +899,7 @@ mod tests {
             .add_server("files", &[json!({ "name": "read_text_file" })])
             .unwrap();
         let clock = FakeClock(Rc::new(Cell::new(0)));
-        let gateway = Gateway::new(tools, vec![], "claude", Box::new(clock));
+        let gateway = Gateway::new(tools, vec![], "claude", Box::new(clock), TEN_MINUTES);
         assert!(gateway.visible_tools().is_empty());
     }
 
@@ -1060,10 +1073,10 @@ mod tests {
         start_with_questions(&mut gateway);
         gateway.from_agent(&call(5, "memory__create_entities"));
 
-        clock.0.set(1_000 + APPROVAL_TIMEOUT_MS - 1);
+        clock.0.set(1_000 + TEN_MINUTES - 1);
         assert!(gateway.expire_held().is_empty(), "not yet");
 
-        clock.0.set(1_000 + APPROVAL_TIMEOUT_MS);
+        clock.0.set(1_000 + TEN_MINUTES);
         let replies = to_agent(&gateway.expire_held());
         // First the question is taken back, then the call is refused.
         assert_eq!(replies[0]["method"], "notifications/cancelled");

@@ -22,6 +22,11 @@ use crate::sandbox::{Network, SandboxKind, container_name, docker_command};
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
+    /// Naka's own settings, from the `[naka]` table. The whole table is
+    /// optional: `#[serde(default)]` fills it in from `NakaSettings::default()`
+    /// when it's missing.
+    #[serde(default)]
+    pub naka: NakaSettings,
     /// The MCP servers Naka starts and sits in front of, by server ID. In
     /// TOML each one is a `[servers.<id>]` table, such as `[servers.files]`.
     ///
@@ -35,6 +40,101 @@ pub struct Config {
     /// `[[agents]]` at all is far more likely a mistake than a wish to block
     /// everything, so Naka refuses to start and says so.
     pub agents: Vec<AgentRule>,
+}
+
+/// The `[naka]` table: settings for Naka itself rather than for an agent or
+/// a server.
+///
+/// `#[serde(default)]` on the struct means any key left out takes its value
+/// from `NakaSettings::default()` below, so `[naka]` with just one key works.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct NakaSettings {
+    /// The agent every call is checked as, until agents get their own keys
+    /// (milestone 2). Needs an `[[agents]]` block with this name.
+    pub agent: String,
+    /// Where the message log goes. Left out, Naka uses `/tmp/naka.log`
+    /// (`naka.log` in the temp folder on Windows).
+    pub log_file: Option<String>,
+    /// How long a held call waits for the person's OK before Naka refuses
+    /// it, in minutes.
+    pub approval_timeout_minutes: u64,
+}
+
+/// The values a missing `[naka]` key gets.
+///
+/// `Default` is a trait (like the `Clock` trait), with one method that
+/// builds a "blank" value. Deriving it would give an empty agent name and
+/// 0 minutes, so we write it by hand with sensible values instead.
+impl Default for NakaSettings {
+    fn default() -> NakaSettings {
+        NakaSettings {
+            agent: "claude".to_string(),
+            log_file: None,
+            approval_timeout_minutes: 10,
+        }
+    }
+}
+
+impl NakaSettings {
+    /// The log file to write, with `~` expanded.
+    pub fn log_path(&self) -> PathBuf {
+        match &self.log_file {
+            Some(file) => PathBuf::from(expand_arg(file, home_dir().as_deref())),
+            None => default_log_path(),
+        }
+    }
+
+    /// The approval time limit in milliseconds, the unit the gateway's
+    /// clock uses.
+    pub fn approval_timeout_ms(&self) -> u64 {
+        self.approval_timeout_minutes * 60 * 1000
+    }
+
+    fn check(&self, agents: &[AgentRule]) -> Result<(), String> {
+        let mut found = false;
+        for rule in agents {
+            if rule.agent == self.agent {
+                found = true;
+            }
+        }
+        if !found {
+            return Err(format!(
+                "[naka] agent = \"{}\", but there's no [[agents]] block with that name, so every call would be refused",
+                self.agent
+            ));
+        }
+        if !(1..=MAX_APPROVAL_MINUTES).contains(&self.approval_timeout_minutes) {
+            return Err(format!(
+                "[naka] approval_timeout_minutes must be 1 to {MAX_APPROVAL_MINUTES}"
+            ));
+        }
+        if let Some(file) = &self.log_file
+            && file.trim().is_empty()
+        {
+            return Err("[naka] log_file is empty; leave it out to use the default".to_string());
+        }
+        Ok(())
+    }
+}
+
+/// A held call waits at most a day.
+const MAX_APPROVAL_MINUTES: u64 = 24 * 60;
+
+/// Where the message log goes when `[naka] log_file` isn't set:
+/// `/tmp/naka.log` on macOS and Linux, and `naka.log` in the temp folder on
+/// Windows, which has no `/tmp` (usually
+/// `C:\Users\<you>\AppData\Local\Temp\naka.log`).
+///
+/// macOS keeps `/tmp/naka.log` rather than `temp_dir()`, because there
+/// `temp_dir()` is a long per-user folder under `/var/folders`, and the docs
+/// and the replay page's default both say `/tmp/naka.log`.
+pub fn default_log_path() -> PathBuf {
+    if cfg!(windows) {
+        std::env::temp_dir().join("naka.log")
+    } else {
+        PathBuf::from("/tmp/naka.log")
+    }
 }
 
 /// How to start one MCP server: the program and its arguments, exactly as
@@ -235,6 +335,8 @@ impl Config {
             check_server_id(id)?;
             server.check_sandbox(id)?;
         }
+
+        self.naka.check(&self.agents)?;
 
         // `policy::check` stops at the first rule whose name matches, so a
         // second block for the same agent would be silently ignored. Refuse
@@ -467,6 +569,77 @@ mod tests {
         let config = Config::from_toml(&text).map_err(|e| e.to_string())?;
         config.validate()?;
         Ok(config)
+    }
+
+    #[test]
+    fn naka_settings_have_defaults() {
+        let config = parse(
+            r#"
+            [[agents]]
+            agent = "claude"
+            allowed_tools = []
+        "#,
+        )
+        .unwrap();
+        assert_eq!(config.naka.agent, "claude");
+        assert_eq!(config.naka.approval_timeout_ms(), 10 * 60 * 1000);
+        assert_eq!(config.naka.log_path(), default_log_path());
+    }
+
+    #[test]
+    fn reads_naka_settings() {
+        // `[naka]` goes before the servers here only to show the order of
+        // tables doesn't matter in TOML.
+        let text = format!(
+            "{}\n{SERVERS}",
+            r#"
+            [naka]
+            agent = "reviewer"
+            log_file = "/var/log/naka.log"
+            approval_timeout_minutes = 2
+
+            [[agents]]
+            agent = "reviewer"
+            allowed_tools = []
+        "#
+        );
+        let config = Config::from_toml(&text).unwrap();
+        assert_eq!(config.validate(), Ok(()));
+        assert_eq!(config.naka.agent, "reviewer");
+        assert_eq!(config.naka.log_path(), PathBuf::from("/var/log/naka.log"));
+        assert_eq!(config.naka.approval_timeout_ms(), 2 * 60 * 1000);
+    }
+
+    #[test]
+    fn the_agent_needs_a_block() {
+        let problem = parse(
+            r#"
+            [naka]
+            agent = "cursor"
+
+            [[agents]]
+            agent = "claude"
+            allowed_tools = []
+        "#,
+        )
+        .unwrap_err();
+        assert!(problem.contains("cursor"), "{problem}");
+    }
+
+    #[test]
+    fn rejects_a_zero_approval_timeout() {
+        let problem = parse(
+            r#"
+            [naka]
+            approval_timeout_minutes = 0
+
+            [[agents]]
+            agent = "claude"
+            allowed_tools = []
+        "#,
+        )
+        .unwrap_err();
+        assert!(problem.contains("approval_timeout_minutes"), "{problem}");
     }
 
     #[test]

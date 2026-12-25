@@ -1,6 +1,6 @@
 # Contributing
 
-> Status: Draft · Last updated: 2026-12-22
+> Status: Draft · Last updated: 2026-12-25
 
 How we work on Naka. For now the contributors are Roshan and Nikhil; this page will grow when others join.
 
@@ -101,6 +101,7 @@ While Naka runs (or after), in another terminal from the repo folder:
 
 ```bash
 cargo run -p naka -- replay            # reads /tmp/naka.log (%TEMP%\naka.log on Windows)
+cargo run -p naka -- replay naka.toml  # reads the log file set in naka.toml's [naka] table
 cargo run -p naka -- replay other.log  # or any other log file
 ```
 
