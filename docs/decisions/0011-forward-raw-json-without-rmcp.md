@@ -1,8 +1,8 @@
 # 0011. Forward MCP messages as raw JSON, without rmcp, for now
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-25
-- **Deciders:** Roshan, Nikhil (to agree)
+- **Deciders:** Roshan (accepted 2026-12-25; Roshan decides Naka on his own from this date)
 
 ## Context
 
@@ -20,7 +20,7 @@ What the raw-JSON approach has shown so far:
 
 Keep forwarding MCP messages as raw JSON over stdio, with our own small reader in `naka-core`. Revisit when we add Streamable HTTP ([ADR 0003](0003-mcp-transports.md)): HTTP sessions, auth and resumable streams are where rmcp would save the most work. At that point, try rmcp for the HTTP transport only, keeping message bodies as raw JSON, which is the fallback ADR 0004 already describes.
 
-If this is accepted, ADR 0004's status becomes `Superseded by 0011` and its text stays as it is.
+ADR 0004's status is now `Superseded by 0011`; its text stays as it is.
 
 ## Options considered
 

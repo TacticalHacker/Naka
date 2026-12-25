@@ -1,8 +1,8 @@
 # 0002. Write policy rules as WebAssembly plugins
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-18
-- **Deciders:** Roshan, Nikhil (to agree)
+- **Deciders:** Roshan (accepted 2026-12-25; Roshan decides Naka on his own from this date)
 
 ## Context
 
@@ -26,6 +26,9 @@ This is the feature that sets Naka apart from a plain proxy.
 | Call an external service (webhook) per decision | Any language | Adds network latency and a new point of failure to every call |
 
 ## Open questions
+
+Answered on 2026-12-25, when this record was accepted: see [plugin-interface.md](../architecture/plugin-interface.md). In short: Extism on Wasmtime; version 1 plugins only allow, deny or ask; no separate simple rule format yet.
+
 
 - Which WASM runtime (for example Wasmtime, or a plugin framework built on one such as Extism)?
 - The exact interface: what data a plugin receives and what it can return. Can it change inputs or mask results, or only allow and deny?

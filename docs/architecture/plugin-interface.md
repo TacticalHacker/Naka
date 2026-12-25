@@ -2,7 +2,7 @@
 
 > Status: Draft · Last updated: 2026-12-25
 
-**Everything on this page is Proposed.** No plugin code exists. It's a starting point for Roshan and Nikhil to agree [ADR 0002](../decisions/0002-policy-rules-as-wasm-plugins.md) (WASM rule plugins, still Proposed), and it answers that record's open questions with a suggestion each.
+**Decided.** Roshan accepted this design with [ADR 0002](../decisions/0002-policy-rules-as-wasm-plugins.md) on 2026-12-25. No plugin code exists yet; the code will follow this page, and this page will be updated if building it shows a better way.
 
 ## What a plugin is for
 
@@ -55,7 +55,7 @@ One JSON object, the same for every language:
 
 Plugins get no files, no network, no environment variables and no clock beyond the `time` field. A plugin that needs a list (company mail domains, say) gets it from its own config, below.
 
-## How it would look in naka.toml (Proposed)
+## How it looks in naka.toml
 
 ```toml
 [[plugins]]
@@ -65,9 +65,9 @@ tools = ["files/write_file", "files/move_file"]   # which calls it sees
 config = { start = "09:00", end = "18:00" }        # passed to the plugin once, at start-up
 ```
 
-## Suggested answers to ADR 0002's open questions
+## Answers to ADR 0002's open questions
 
-| Question | Suggestion | Why |
+| Question | Decided | Why |
 | --- | --- | --- |
 | Which runtime? | **Extism** (a plugin framework on Wasmtime) for the first version | Ready-made plugin kits for many languages, and JSON in and out matches the shape above. Raw Wasmtime with the component model is more precise but harder for plugin authors today. Check before deciding: how Extism enforces time and memory limits. |
 | Can a plugin change inputs or mask results? | Not in version 1: allow, deny or ask only | Changing data is a bigger promise; it can come in `interface: 2` |

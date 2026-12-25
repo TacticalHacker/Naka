@@ -2,7 +2,7 @@
 
 > Status: Draft · Last updated: 2026-12-25
 
-The first version was planned over about eight weeks, in four milestones. With approvals and the sandbox added ([ADR 0009](decisions/0009-scope-and-sandbox.md), proposed), it will likely take longer. Each milestone should end with something that runs and can be shown.
+The first version was planned over about eight weeks, in four milestones. With approvals and the sandbox added ([ADR 0009](decisions/0009-scope-and-sandbox.md)), it will likely take longer. Each milestone should end with something that runs and can be shown.
 
 The milestones and their goals come from the original plan. The task lists and "done when" checks under each one are **proposed** and will change as we learn.
 
@@ -10,7 +10,7 @@ The milestones and their goals come from the original plan. The task lists and "
 
 | Milestone | Weeks | State |
 | --- | --- | --- |
-| 0. Docs and design | Now | Mostly done: ADRs 0002, 0009, 0010 and 0011 are proposed, to agree with Nikhil |
+| 0. Docs and design | Now | Done |
 | 1. Proxy and logging | 1-2 | Mostly done: several servers over stdio; HTTP and the audit log entry left |
 | 2. Allow-lists, approvals and secrets | 3-4 | Started early: allow-list, path rules and approvals for one agent |
 | 3. Sandbox and WASM rule plugins | 5-6 | Started: Docker sandbox per server |
@@ -18,7 +18,7 @@ The milestones and their goals come from the original plan. The task lists and "
 
 How Naka will be shipped, and why it's self-hosted, is in [infra.md](infra.md).
 
-**Order of work** (proposed in [ADR 0009](decisions/0009-scope-and-sandbox.md), until Nikhil has reviewed it): several servers behind one Naka (done), then approvals (done), then the sandbox (Docker started), then WASM rule plugins.
+**Order of work** ([ADR 0009](decisions/0009-scope-and-sandbox.md)): several servers behind one Naka (done), then approvals (done), then the sandbox (Docker started), then WASM rule plugins.
 
 Update this table whenever a milestone starts or finishes.
 
@@ -29,7 +29,7 @@ Update this table whenever a milestone starts or finishes.
 **Goal:** agree on what we're building before writing code.
 
 - [x] README, vision, roadmap and docs layout
-- [ ] Agree the first decision records. [Rust](decisions/0001-build-in-rust.md) is accepted; [WASM plugins](decisions/0002-policy-rules-as-wasm-plugins.md) is still proposed, to agree with Nikhil.
+- [x] Agree the first decision records. [Rust](decisions/0001-build-in-rust.md) is accepted; [WASM plugins](decisions/0002-policy-rules-as-wasm-plugins.md), scope and sandbox (0009), releases (0010) and raw JSON (0011) were accepted by Roshan on 2026-12-25.
 - [x] Decide who runs Naka: self-hosted only ([ADR 0008](decisions/0008-self-hosted-only.md))
 - [x] Answer the open questions in [architecture/overview.md](architecture/overview.md#open-questions) that block milestone 1
 - [x] Choose a licence: MIT OR Apache-2.0 ([LICENSE-MIT](../LICENSE-MIT), [LICENSE-APACHE](../LICENSE-APACHE))
@@ -79,9 +79,9 @@ Proposed tasks, sandbox first ([ADR 0009](decisions/0009-scope-and-sandbox.md)):
 - [x] A start-up warning for every server without a sandbox
 - [ ] The log and replay page show which box each call ran in, so cards can say "blocked by rule" or "blocked by box". The replay page shows each server's box, and a server error from a boxed server says the box may be the cause. Telling a box block apart from other server errors for sure is still open.
 
-Then the plugins ([ADR 0002](decisions/0002-policy-rules-as-wasm-plugins.md), still proposed):
+Then the plugins ([ADR 0002](decisions/0002-policy-rules-as-wasm-plugins.md)):
 
-- [ ] Define the plugin interface: what a rule sees and what it can answer. A first draft is in [plugin-interface.md](architecture/plugin-interface.md) (Proposed).
+- [ ] Define the plugin interface: what a rule sees and what it can answer. The design is in [plugin-interface.md](architecture/plugin-interface.md).
 - [ ] Run plugins in a sandbox with time and memory limits
 - [ ] Example rules: "no deletes outside 9 AM to 6 PM", "mail only to company addresses", "mask card numbers"
 - [ ] Guide to writing a plugin, in Rust and one other language
@@ -96,7 +96,7 @@ Proposed tasks:
 
 - [ ] Web page that lists sessions and replays each call in order. An early local version exists: `naka replay` shows each call, who decided, why and which rule (see [contributing.md](contributing.md#see-the-replay-page)).
 - [ ] Five-minute quick-start guide, tested by someone who hasn't seen the project
-- [ ] Release binaries for macOS, Linux and Windows, plus Homebrew and crates.io (plan in [infra.md](infra.md); tool proposed in [ADR 0010](decisions/0010-releases-with-dist.md))
+- [ ] Release binaries for macOS, Linux and Windows, plus Homebrew and crates.io (plan in [infra.md](infra.md); tool chosen in [ADR 0010](decisions/0010-releases-with-dist.md))
 - [ ] Launch post
 - [ ] Tactical Hacker demo video showing use cases 2 and 6
 

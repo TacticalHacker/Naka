@@ -1,6 +1,6 @@
 # 0004. Use the official Rust MCP SDK (rmcp)
 
-- **Status:** Accepted
+- **Status:** Superseded by [0011](0011-forward-raw-json-without-rmcp.md)
 - **Date:** 2026-12-19
 - **Deciders:** Roshan
 

@@ -48,7 +48,7 @@ Claude Code users get the same approach from the `rust-learning` skill in `.clau
 | `docs/infra.md` | How Naka is shipped and where it runs (self-hosted only, ADR 0008). |
 | `docs/architecture.html` | Self-contained page: architecture diagram and a step-through of one tool call. Update it when the request flow changes. |
 | `docs/architecture/overview.md` | Components, request flow, open questions. |
-| `docs/architecture/plugin-interface.md` | **Proposed** design for WASM rule plugins (ADR 0002). No code yet. |
+| `docs/architecture/plugin-interface.md` | The accepted design for WASM rule plugins (ADR 0002). |
 | `docs/architecture/security-model.md` | Threats handled and not handled. |
 | `docs/decisions/` | Decision records (ADRs). Accepted ones are binding. |
 | `docs/glossary.md` | Project vocabulary. Use these terms. |
