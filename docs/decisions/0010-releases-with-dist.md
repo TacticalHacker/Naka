@@ -1,8 +1,8 @@
 # 0010. Ship releases with dist (formerly cargo-dist)
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-25
-- **Deciders:** Roshan, Nikhil (to agree)
+- **Deciders:** Roshan (accepted 2026-12-25; Roshan decides Naka on his own from this date)
 
 ## Context
 

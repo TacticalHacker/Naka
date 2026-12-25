@@ -1,8 +1,8 @@
 # 0009. What Naka is, an optional sandbox per server, and what to build next
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-21
-- **Deciders:** Roshan. Nikhil hasn't reviewed this yet; it becomes Accepted once he has.
+- **Deciders:** Roshan (accepted 2026-12-25; Roshan decides Naka on his own from this date)
 
 ## Context
 

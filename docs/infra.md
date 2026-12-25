@@ -17,7 +17,7 @@ One small program, `naka`, plus a config file they write, `naka.toml`. No Rust, 
 | crates.io | `cargo install naka` | People who already have Rust. crates.io is Rust's npm registry. |
 | Docker image | `docker run ...` | Later: teams that run one shared Naka over HTTP. |
 
-The first three can come from one tool, **cargo-dist**: it builds the programs for each system when we push a version tag such as `v0.1.0`, attaches them to a GitHub Release, and writes the install script and the Homebrew formula. Which tool we use is still to be confirmed: [ADR 0010](decisions/0010-releases-with-dist.md) proposes dist, to agree with Nikhil.
+The first three can come from one tool, **cargo-dist**: it builds the programs for each system when we push a version tag such as `v0.1.0`, attaches them to a GitHub Release, and writes the install script and the Homebrew formula. [ADR 0010](decisions/0010-releases-with-dist.md) picks dist.
 
 ## Before the first release
 
