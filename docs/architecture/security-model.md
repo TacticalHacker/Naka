@@ -1,6 +1,6 @@
 # Security model
 
-> Status: Draft · Last updated: 2026-12-23
+> Status: Draft · Last updated: 2026-12-25
 
 **Proposed.** Naka is a security tool, so we write down early what it should protect against and what it can't. This keeps promises honest and guides design choices. Update it whenever the design changes.
 
@@ -49,7 +49,7 @@ Early milestone 1 behaviour, kept here so the promises above aren't mistaken for
 - **One identity.** Every caller is checked as the agent `claude`. Real agent identity comes in milestone 2.
 - **The log is not safe to share.** `/tmp/naka.log` (`%TEMP%\naka.log` on Windows) holds every message in full, as JSON lines (plus, at the start of each run, the agent name, the config file's path and the command that started each server), including file names, file contents and any secrets a tool returns. It isn't the audit log yet, nothing is masked, and the file gets the system's default permissions, so other users on the same machine may be able to read it. On Windows `%TEMP%` is inside your own user folder, so by default only you and administrators can read it.
 - **The replay page is local only.** `naka replay` listens on 127.0.0.1, has no login, and shows the whole log. The page puts all log data on screen as plain text, never as HTML, so a tool result can't run code in your browser.
-- **Server replies aren't checked.** Answers to tool calls pass back to the agent unchanged, apart from the id. Every tool a server lists is shown to the agent, even ones its rules don't allow; calling those is refused.
+- **Server replies aren't checked.** Answers to tool calls pass back to the agent unchanged, apart from the id. The agent's tool list shows only the tools on its `allowed_tools` or `needs_approval` lists, so the model never sees the others. A call to a hidden tool is still refused if the agent guesses its name.
 - **Sandbox (optional, Docker).** A server with `sandbox = "docker"` runs in a container that sees only its `sandbox_folders`, has no network unless `sandbox_network = "bridge"`, and has every Linux capability dropped with `no-new-privileges`. It still runs as the image's user and can write to the folders it sees, and Docker itself runs with wide rights on your machine. A container is a strong fence, not a perfect one: a hole in the kernel could let a server out, which gVisor (later) makes harder. Naka removes the container when it stops; if Naka is killed outright, the container still stops once its input closes. Every server without a sandbox gets a start-up warning.
 - **Every server starts with Naka.** Servers run as Naka's child programs, with Naka's user and environment, and stop when Naka stops. If one fails to start, Naka refuses to start.
 
