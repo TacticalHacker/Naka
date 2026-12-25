@@ -11,10 +11,10 @@ The milestones and their goals come from the original plan. The task lists and "
 | Milestone | Weeks | State |
 | --- | --- | --- |
 | 0. Docs and design | Now | Done |
-| 1. Proxy and logging | 1-2 | Mostly done: several servers over stdio; HTTP and the audit log entry left |
-| 2. Allow-lists, approvals and secrets | 3-4 | Started early: allow-list, path rules and approvals for one agent |
-| 3. Sandbox and WASM rule plugins | 5-6 | Started: Docker sandbox per server |
-| 4. Replay page and launch | 7-8 | Started early: local replay page |
+| 1. Proxy and logging | 1-2 | Done: several servers, over stdio or HTTP |
+| 2. Allow-lists, approvals and secrets | 3-4 | Done |
+| 3. Sandbox and WASM rule plugins | 5-6 | Mostly done: Docker and gVisor, WASM plugins with one example; more examples and a plugin guide left |
+| 4. Replay page and launch | 7-8 | Started: local replay page and release setup; quick-start test, launch post and video left |
 
 How Naka will be shipped, and why it's self-hosted, is in [infra.md](infra.md).
 
@@ -48,7 +48,7 @@ Proposed tasks:
 - [x] Forward each tool call to the right server and return the result
 - [x] One error type (`NakaError`, built with thiserror), and end-to-end tests that run the real program against a fake MCP server
 - [x] Naka's own settings in a `[naka]` table: agent name, log file, approval time limit
-- [ ] Write one log entry per call: time, agent, server, tool, inputs, result, duration. Every message is logged as a JSON line with its time, server and tool; `naka replay` pairs calls with results and shows the duration. Agent IDs come with identities.
+- [x] Write one log entry per call: time, agent, server, tool, inputs, result, duration. Every message is logged as a JSON line with its time, server and tool (and, over HTTP, its agent); `naka replay` pairs calls with results and shows the duration.
 
 **Done when:** Claude can use tools from two different MCP servers through one Naka address, and every call shows up in the log.
 
@@ -96,7 +96,7 @@ Proposed tasks:
 
 - [ ] Web page that lists sessions and replays each call in order. An early local version exists: `naka replay` shows each call, who decided, why and which rule (see [contributing.md](contributing.md#see-the-replay-page)).
 - [ ] Five-minute quick-start guide, tested by someone who hasn't seen the project
-- [ ] Release binaries for macOS, Linux and Windows, plus Homebrew and crates.io (plan in [infra.md](infra.md); tool chosen in [ADR 0010](decisions/0010-releases-with-dist.md))
+- [x] Release binaries for macOS, Linux and Windows, plus crates.io: set up with dist ([ADR 0010](decisions/0010-releases-with-dist.md)); a maintainer publishes by pushing a version tag ([infra.md](infra.md#how-to-release-for-the-maintainers)). Homebrew needs a tap repo first.
 - [ ] Launch post
 - [ ] Tactical Hacker demo video showing use cases 2 and 6
 

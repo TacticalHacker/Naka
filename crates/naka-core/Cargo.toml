@@ -3,6 +3,10 @@ name = "naka-core"
 version = "0.1.0"
 edition = "2024"
 license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+description = "The library behind the naka MCP gateway: policy, approvals, secrets, plugins, HTTP and the message log."
 
 [dependencies]
 axum = "0.8.9"

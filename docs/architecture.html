@@ -99,12 +99,12 @@
 </header>
 
 <div class="note">
-  Solid boxes run today. <strong>Dashed grey boxes are planned</strong> (agent keys, secrets, rate limits, WASM rule plugins, HTTP), not built yet.
-  Source of truth: the code in <code>crates/</code>, then <code>docs/decisions/</code>, then the other docs. Last checked against the code on 2026-12-25.
+  Every box in the diagram runs today. <strong>Dashed grey boxes</strong> are optional parts you switch on in <code>naka.toml</code>.
+  Source of truth: the code in <code>crates/</code>, then <code>docs/decisions/</code>, then the other docs. Last checked against the code on 2026-12-25, after PRs 30 to 36.
 </div>
 
 <h2>The big picture</h2>
-<p>Claude Code starts Naka as if Naka were an MCP server. Naka starts the real servers behind itself, so every message has to pass through it. Each tool call is checked, then either sent on, held for your OK, or answered by Naka itself. Everything is written to a log that <code>naka replay</code> shows as a page.</p>
+<p>Claude Code starts Naka as if Naka were an MCP server (stdio), or agents connect to <code>naka serve</code> over HTTP, each with its own key. Naka starts the real servers behind itself, so every message has to pass through it. Each tool call is checked, then either sent on, held for your OK, or answered by Naka itself. Everything is written to a log that <code>naka replay</code> shows as a page.</p>
 
 <div class="diagram" id="diagram">
 <svg viewBox="0 0 1000 640" role="img" aria-labelledby="dg-title dg-desc">
@@ -172,19 +172,23 @@
     <text class="s" x="300" y="418">files__read_text_file goes to "files"</text>
   </g>
 
-  <!-- Planned parts -->
-  <g class="b plan" id="d-plan">
-    <rect x="552" y="78" width="146" height="44" rx="8"/><text x="566" y="105" class="s">Agent keys</text>
-    <rect x="552" y="132" width="146" height="44" rx="8"/><text x="566" y="159" class="s">Rate limits</text>
-    <rect x="552" y="186" width="146" height="44" rx="8"/><text x="566" y="213" class="s">WASM rule plugins</text>
-    <rect x="552" y="240" width="146" height="44" rx="8"/><text x="566" y="267" class="s">Secrets added</text>
-    <rect x="552" y="294" width="146" height="44" rx="8"/><text x="566" y="321" class="s">HTTP listener</text>
-    <text x="566" y="362" class="s">planned (dashed)</text>
+  <!-- Optional parts, switched on in naka.toml -->
+  <g class="b plan" id="d-keys">
+    <rect x="552" y="78" width="146" height="56" rx="8"/><text x="566" y="102" class="s">HTTP + agent keys</text><text x="566" y="120" class="s">naka serve</text>
+  </g>
+  <g class="b plan" id="d-limits">
+    <rect x="552" y="152" width="146" height="56" rx="8"/><text x="566" y="176" class="s">Rate limits</text><text x="566" y="194" class="s">rate_limits</text>
+  </g>
+  <g class="b plan" id="d-plugins">
+    <rect x="552" y="226" width="146" height="56" rx="8"/><text x="566" y="250" class="s">WASM plugins</text><text x="566" y="268" class="s">[[plugins]]</text>
+  </g>
+  <g class="b plan" id="d-secrets">
+    <rect x="552" y="300" width="146" height="56" rx="8"/><text x="566" y="324" class="s">Secrets added</text><text x="566" y="342" class="s">[secrets], env</text>
   </g>
 
   <!-- Servers -->
   <rect class="boxed" x="756" y="52" width="226" height="134" rx="12"/>
-  <text class="lbl" x="770" y="74">Docker sandbox (optional)</text>
+  <text class="lbl" x="770" y="74">Docker or gVisor sandbox (optional)</text>
   <g class="b" id="d-files">
     <rect x="772" y="86" width="194" height="80" rx="10"/>
     <text x="788" y="116">Server "files"</text>
@@ -211,7 +215,7 @@
     <rect x="300" y="530" width="300" height="80" rx="10"/>
     <text x="318" y="560">Message log (JSON lines)</text>
     <text class="s" x="318" y="582">[naka] log_file, /tmp/naka.log by default;</text>
-    <text class="s" x="318" y="598">holds file contents, so it stays local</text>
+    <text class="s" x="318" y="598">secrets masked; stays on this computer</text>
   </g>
   <path class="ln thin" id="d-to-replay" d="M602 570 H690" marker-end="url(#arrow-m)"/>
   <g class="b" id="d-replay">
@@ -244,7 +248,7 @@
     <tr><td class="ok">Allowed</td><td>The tool is on the agent's <code>allowed_tools</code>, and any path rule passes</td><td>The server, through Naka</td><td>Yes</td></tr>
     <tr><td class="wait">Held, then allowed</td><td>The tool is on <code>needs_approval</code> and you click allow in Claude Code</td><td>The server, through Naka</td><td>Yes, after your OK</td></tr>
     <tr><td class="no">Held, then refused</td><td>You decline, close the question, or nobody answers within <code>approval_timeout_minutes</code> (10 by default)</td><td>Naka: "Naka did not run this call", with the reason, such as "you declined it" or "nobody answered within 10 minutes"</td><td>No</td></tr>
-    <tr><td class="no">Denied</td><td>Not on any list (deny by default), or a path rule fails</td><td>Naka: "Naka denied this call", with the reason and the rule</td><td>No</td></tr>
+    <tr><td class="no">Denied</td><td>Not on any list (deny by default), a path rule fails, a plugin says no, or a rate limit is used up</td><td>Naka: "Naka denied this call", with the reason and the rule</td><td>No</td></tr>
     <tr><td class="no">Refused</td><td>Not valid JSON, not one JSON object, no tool name, or a tool Naka never listed</td><td>Naka, with an error, or "Naka refused this call: Naka has no tool called ..."</td><td>No</td></tr>
   </tbody>
 </table>
@@ -255,11 +259,12 @@
 <h2>When Naka starts</h2>
 <ol class="flow">
   <li>Read <code>naka.toml</code> and check it. Unknown keys, a rule for a server that isn't listed, or an <code>agent</code> with no <code>[[agents]]</code> block stop Naka with exit code 2.</li>
-  <li>For each <code>[servers.&lt;id&gt;]</code>: warn if it has no sandbox, then start its command, inside <code>docker run</code> if <code>sandbox = "docker"</code>.</li>
+  <li>Read every secret from the environment variables in <code>[secrets]</code>, and load every <code>[[plugins]]</code> file. A missing one stops Naka.</li>
+  <li>For each <code>[servers.&lt;id&gt;]</code>: warn if it has no sandbox, then start its command, inside <code>docker run</code> if <code>sandbox</code> is <code>"docker"</code> or <code>"gvisor"</code>, with only its own secrets.</li>
   <li>Do the MCP handshake with each server, and read its tool list, page by page.</li>
   <li>Build one tool table, naming each tool <code>&lt;server&gt;__&lt;tool&gt;</code>. Two tools with the same name stop Naka.</li>
   <li>Write the run's details (agent, config, servers) as the log's first line.</li>
-  <li>Answer Claude's handshake and tool list itself. Servers never talk to Claude directly.</li>
+  <li>Answer Claude's handshake and tool list itself. Servers never talk to Claude directly. With <code>naka serve</code>, listen at <code>[naka] listen</code> instead, and give each agent that signs in its own session.</li>
 </ol>
 </div>
 <div>
@@ -289,13 +294,17 @@
     <tr><td><code>paths.rs</code></td><td>Path rules on a call's arguments</td></tr>
     <tr><td><code>message_log.rs</code>, <code>audit.rs</code></td><td>The JSON-lines log, and the shape of each entry</td></tr>
     <tr><td><code>replay.rs</code></td><td><code>naka replay</code>: the local web page</td></tr>
+    <tr><td><code>http.rs</code></td><td><code>naka serve</code>: Streamable HTTP, agent keys, sessions</td></tr>
+    <tr><td><code>limits.rs</code></td><td>Rate limits per agent and tool</td></tr>
+    <tr><td><code>secrets.rs</code></td><td><code>[secrets]</code>: tokens handed to servers, masked everywhere else</td></tr>
+    <tr><td><code>plugins.rs</code></td><td>The WebAssembly rule plugin host (Extism)</td></tr>
     <tr><td><code>logger.rs</code>, <code>clock.rs</code>, <code>error.rs</code>, <code>info.rs</code></td><td>Status lines on stderr, the time (swappable in tests), Naka's one error type, and version details</td></tr>
   </tbody>
 </table>
 
 <footer>
   More detail: <code>docs/architecture/overview.md</code>, <code>docs/architecture/security-model.md</code> and <code>docs/reference/config.md</code>.
-  The planned plugin design is in <code>docs/architecture/plugin-interface.md</code>.
+  The plugin interface is in <code>docs/architecture/plugin-interface.md</code>; an example plugin is in <code>plugins/company-mail</code>.
 </footer>
 </main>
 
@@ -310,19 +319,22 @@ const steps = [
     text: "Naka parses the line. Anything that isn't one JSON object, or a tool call with no name, is refused here and never goes further.",
     code: "gate.rs: read_message" },
   { title: "3. The naka.toml rules decide", ids: ["d-policy", "d-g1"],
-    text: "Naka looks up the agent's block in [[agents]]. files/read_text_file is in allowed_tools, so it may go on. A tool on needs_approval would be held; any other tool is denied by default.",
-    code: "policy.rs: check" },
+    text: "Naka looks up the agent's block in [[agents]] (over HTTP, the agent's key says which block). files/read_text_file is in allowed_tools, so it may go on. A tool on needs_approval would be held; any other tool is denied by default.",
+    code: "policy.rs: check; http.rs for keys" },
   { title: "4. Path rules check the arguments", ids: ["d-paths", "d-g2"],
     text: "The path must be a full path inside allow_under, with no part like .env. Naka removes .. and follows links before comparing.",
     code: "paths.rs" },
+  { title: "4b. Plugins and rate limits", ids: ["d-plugins", "d-limits"],
+    text: "Any [[plugins]] that cover the tool run next, in a WebAssembly sandbox with 100 ms and 16 MiB: they can deny the call or hold it for your OK, never allow what naka.toml refused. Then the agent's rate limits are checked and the call is counted.",
+    code: "plugins.rs, limits.rs" },
   { title: "5. If held: ask the person", ids: ["d-approval", "d-g3", "d-ask", "d-agent", "d-person", "d-person-link"],
     text: "For a needs_approval tool, Naka sends an elicitation/create question back through Claude Code. You allow or decline. No answer within the time limit means no.",
     code: "gateway.rs: approvals; [naka] approval_timeout_minutes" },
   { title: "6. The router sends it on", ids: ["d-router", "d-g4", "d-to-files", "d-files"],
-    text: "Naka renames files__read_text_file back to read_text_file, gives it a new call number, and writes it to the files server, which may be running inside its Docker box.",
-    code: "router.rs, upstream.rs, sandbox.rs" },
+    text: "Naka renames files__read_text_file back to read_text_file, gives it a new call number, and writes it to the files server, which may be running inside its Docker or gVisor box. The server got its tokens from [secrets] when it started; the agent never sees them.",
+    code: "router.rs, upstream.rs, sandbox.rs, secrets.rs" },
   { title: "7. The answer comes back", ids: ["d-files", "d-to-files", "d-router", "d-back", "d-agent"],
-    text: "The server answers. Naka puts Claude's original call number back on the answer and writes it to stdout. Claude never talks to the server directly.",
+    text: "The server answers. Naka masks any secret in it, puts Claude's original call number back on the answer and writes it to stdout (or, over HTTP, to the request's event stream). Claude never talks to the server directly.",
     code: "proxy.rs: Event::FromServer" },
   { title: "8. Everything is logged, and replayable", ids: ["d-to-log", "d-log", "d-to-replay", "d-replay"],
     text: "Every message in both directions was written to the log as a JSON line, with the decision and the rule that made it. naka replay pairs calls with answers and shows them as cards.",

@@ -6,3 +6,11 @@ members = ["crates/*"]
 # `license.workspace = true`, so the licence is written in one place.
 [workspace.package]
 license = "MIT OR Apache-2.0"
+repository = "https://github.com/TacticalHacker/Naka"
+homepage = "https://github.com/TacticalHacker/Naka"
+authors = ["Roshan", "Nikhil"]
+
+# The profile that 'dist' will build with
+[profile.dist]
+inherits = "release"
+lto = "thin"

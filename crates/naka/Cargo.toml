@@ -3,6 +3,13 @@ name = "naka"
 version = "0.1.0"
 edition = "2024"
 license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+description = "A checkpoint between AI agents and the MCP servers they call: one endpoint, per-agent rules, approvals, secrets, plugins and a replayable log."
+readme = "../../README.md"
+keywords = ["mcp", "ai-agents", "gateway", "security", "proxy"]
+categories = ["command-line-utilities", "network-programming"]
 
 [dependencies]
 naka-core = { version = "0.1.0", path = "../naka-core" }
