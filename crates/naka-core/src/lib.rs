@@ -17,4 +17,5 @@ pub mod proxy;
 pub mod replay;
 pub mod router;
 pub mod sandbox;
+pub mod secrets;
 pub mod upstream;

@@ -62,7 +62,7 @@ Proposed tasks:
 - [x] Agent identity: a key per agent over HTTP (`key_env`)
 - [x] Per-agent allow-list of servers and tools, deny by default (`[[agents]]` in `naka.toml`), naming tools as `<server ID>/<tool>`; tools the agent can't use are hidden from its tool list. Over HTTP, each agent gets its own.
 - [x] Path rules: limit file tools to folders and refuse names like `.env` (done early; see the [config reference](reference/config.md))
-- [ ] Secrets stored by Naka and added to upstream requests
+- [x] Secrets stored by Naka and added to upstream requests (`[secrets]`, and `env` per server, masked in the log)
 - [x] Per-agent, per-tool rate limits (`[[agents.rate_limits]]`)
 - [x] Denied calls are logged with the reason, and with the part of `naka.toml` that decided
 

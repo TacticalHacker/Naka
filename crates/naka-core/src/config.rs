@@ -3,6 +3,7 @@
 //! Every key is described in `docs/reference/config.md`. Why TOML, and why
 //! unknown keys are an error, is in `docs/decisions/0007-config-format.md`.
 
+use crate::secrets::{SecretSource, secret_name};
 use std::collections::{BTreeMap, HashSet};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
@@ -34,6 +35,10 @@ pub struct Config {
     /// We use it instead of `HashMap` so servers always start, and tools
     /// always list, in the same order: alphabetical by server ID.
     pub servers: BTreeMap<String, ServerConfig>,
+    /// Tokens Naka reads from its environment and hands to servers, by
+    /// name, from the `[secrets]` table. Optional.
+    #[serde(default)]
+    pub secrets: BTreeMap<String, SecretSource>,
     /// One entry per `[[agents]]` block in the file.
     ///
     /// There's no `#[serde(default)]` here on purpose: a file with no
@@ -162,12 +167,25 @@ pub struct ServerConfig {
     pub sandbox_folders: Vec<String>,
     /// `"none"` (the default) or `"bridge"` for internet access.
     pub sandbox_network: Option<Network>,
+    /// Environment variables for this server. A value of `secret:<name>`
+    /// is filled in from `[secrets]`. Optional.
+    #[serde(default)]
+    pub env: BTreeMap<String, String>,
 }
 
 impl ServerConfig {
     /// What Naka actually runs for this server: the server's own command,
     /// or, with a sandbox, the `docker run` command that starts it in a box.
     /// `run_id` goes into the container's name.
+    /// The names in this server's `env` table, without their values.
+    pub fn env_names(&self) -> Vec<String> {
+        let mut names = Vec::new();
+        for name in self.env.keys() {
+            names.push(name.clone());
+        }
+        names
+    }
+
     pub fn launch_line(&self, run_id: u64, id: &str) -> Vec<String> {
         let server_command = self.command_line();
         // `match` on the Option<SandboxKind>: no box, or a Docker box. The
@@ -186,6 +204,7 @@ impl ServerConfig {
                     self.sandbox_image.as_deref().unwrap_or_default(),
                     self.sandbox_network.unwrap_or_default(),
                     &folders,
+                    &self.env_names(),
                     &server_command,
                 )
             }
@@ -337,6 +356,20 @@ impl Config {
         for (id, server) in &self.servers {
             check_server_id(id)?;
             server.check_sandbox(id)?;
+            for (key, value) in &server.env {
+                if key.is_empty() || key.contains('=') {
+                    return Err(format!(
+                        "server `{id}`: `{key}` isn't a valid environment variable name"
+                    ));
+                }
+                if let Some(name) = secret_name(value)
+                    && !self.secrets.contains_key(name)
+                {
+                    return Err(format!(
+                        "server `{id}`: env `{key}` uses secret `{name}`, but there's no `{name}` in [secrets]"
+                    ));
+                }
+            }
         }
 
         self.naka.check(&self.agents)?;

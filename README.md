@@ -61,7 +61,8 @@ For every tool call, Naka will eventually:
 | Allow-list per agent in `naka.toml`: allowed, held for your OK, or denied by default, and hidden from the agent's tool list | Approving from somewhere other than the agent's app, such as Slack |
 | Approvals: a held call waits while Naka asks you in Claude Code; you allow it or it's refused | |
 | Optional Docker sandbox per server: it sees only the folders you list, with no network unless you allow it | |
-| Path rules: limit file tools to certain folders, and never touch names like `.env` | Secrets kept in Naka |
+| Path rules: limit file tools to certain folders, and never touch names like `.env` | |
+| Secrets kept in Naka: each server gets only its own tokens, and they're masked in the log | |
 | Fails closed: anything Naka can't read is refused, never passed on | gVisor as a stronger sandbox, on Linux |
 | Every message logged as JSON lines, in `/tmp/naka.log` (`%TEMP%\naka.log` on Windows) or the file you set in `[naka] log_file` | Rules as WASM plugins |
 | `naka replay`: a local page showing each call, which server it was for, who decided, why, and which rule | |

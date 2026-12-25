@@ -75,6 +75,7 @@ pub fn docker_command(
     image: &str,
     network: Network,
     folders: &[String],
+    env_names: &[String],
     server_command: &[String],
 ) -> Vec<String> {
     let mut command = vec![
@@ -98,6 +99,13 @@ pub fn docker_command(
     for folder in folders {
         command.push("-v".to_string());
         command.push(format!("{folder}:{folder}"));
+    }
+    // `-e NAME` with no value: Docker copies NAME from its own
+    // environment, which Naka sets. The value never appears on the command
+    // line, where other users on the computer could see it.
+    for name in env_names {
+        command.push("-e".to_string());
+        command.push(name.clone());
     }
     command.push(image.to_string());
     for part in server_command {
@@ -153,6 +161,7 @@ mod tests {
             "naka-files",
             Network::None,
             &["/home/ada/Work".to_string()],
+            &[],
             &[
                 "mcp-server-filesystem".to_string(),
                 "/home/ada/Work".to_string(),
@@ -170,7 +179,7 @@ mod tests {
     #[test]
     fn no_network_unless_asked() {
         assert_eq!(Network::default(), Network::None);
-        let command = docker_command("n", "img", Network::Bridge, &[], &["s".to_string()]);
+        let command = docker_command("n", "img", Network::Bridge, &[], &[], &["s".to_string()]);
         assert!(command.join(" ").contains("--network bridge"));
     }
 

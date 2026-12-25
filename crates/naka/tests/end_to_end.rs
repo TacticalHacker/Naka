@@ -19,22 +19,22 @@ use serde_json::{Value, json};
 /// The `naka` program Cargo built for these tests.
 const NAKA: &str = env!("CARGO_BIN_EXE_naka");
 
-/// The fake server, built next to `naka`. A plain `cargo test` builds every
-/// program in the workspace, so it's normally there already; if a test run
-/// only built this crate, build it now.
+/// The fake server, built next to `naka`.
 fn fake_server() -> PathBuf {
-    let dir = Path::new(NAKA).parent().expect("naka sits in a folder");
-    let path = dir.join(format!("naka-fake-server{}", std::env::consts::EXE_SUFFIX));
-    if !path.exists() {
-        // Cargo tells the tests where it lives through the CARGO variable.
+    // Build it once per test run (a quick no-op when it's up to date), so a
+    // stale copy from an older build is never used. `Once` runs the closure
+    // the first time only, even with tests running in parallel.
+    static BUILD: std::sync::Once = std::sync::Once::new();
+    BUILD.call_once(|| {
         let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_string());
         let status = Command::new(cargo)
             .args(["build", "-p", "naka-fake-server"])
             .status()
             .expect("cargo runs");
         assert!(status.success(), "could not build naka-fake-server");
-    }
-    path
+    });
+    let dir = Path::new(NAKA).parent().expect("naka sits in a folder");
+    dir.join(format!("naka-fake-server{}", std::env::consts::EXE_SUFFIX))
 }
 
 /// A fresh folder for one test, so tests running at the same time never
@@ -161,7 +161,7 @@ allowed_tools = ["fake/echo", "fake/slow"]"#,
         first["message"]["servers"][0]["server"],
         "fake-server 1.0.0"
     );
-    assert_eq!(first["message"]["servers"][0]["tools"], 3);
+    assert_eq!(first["message"]["servers"][0]["tools"], 4);
 }
 
 #[test]
@@ -207,4 +207,55 @@ fn explains_the_old_command_line() {
     assert_eq!(output.status.code(), Some(2));
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("[servers.<id>]"), "{stderr}");
+}
+
+#[test]
+fn hands_secrets_to_the_server_and_masks_them() {
+    let dir = test_folder("secrets");
+    let text = format!(
+        "[naka]\nlog_file = '{log}'\n\n[secrets]\ntoken = {{ env = \"NAKA_TEST_SECRET\" }}\n\n\
+         [servers.fake]\ncommand = '{server}'\nenv = {{ API_TOKEN = \"secret:token\" }}\n\n\
+         [[agents]]\nagent = \"claude\"\nallowed_tools = [\"fake/env\"]\n",
+        log = dir.join("naka.log").display(),
+        server = fake_server().display(),
+    );
+    let config = dir.join("naka.toml");
+    std::fs::write(&config, text).unwrap();
+
+    let secret = "s3cret-value-for-naka";
+    let mut child = Command::new(NAKA)
+        .arg(&config)
+        .env("NAKA_TEST_SECRET", secret)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    for message in [
+        request(
+            0,
+            "initialize",
+            json!({ "protocolVersion": "2025-06-18", "capabilities": {} }),
+        ),
+        call(1, "fake__env", json!({ "name": "API_TOKEN" })),
+        call(2, "fake__env", json!({ "name": "NAKA_TEST_SECRET" })),
+    ] {
+        writeln!(stdin, "{message}").unwrap();
+    }
+    drop(stdin);
+    let output = child.wait_with_output().unwrap();
+
+    // The server got the token under the name it asked for, and the agent
+    // only ever sees the mask.
+    assert_eq!(
+        answer(&output, 1)["result"]["content"][0]["text"],
+        "[secret:token]"
+    );
+    // The variable it came from was taken out of the server's environment.
+    assert_eq!(answer(&output, 2)["result"]["content"][0]["text"], "");
+    // And the value is nowhere in the log.
+    let log = std::fs::read_to_string(dir.join("naka.log")).unwrap();
+    assert!(!log.contains(secret));
+    assert!(log.contains("[secret:token]"));
 }

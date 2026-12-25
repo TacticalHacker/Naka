@@ -72,6 +72,29 @@ command = "pnpm"
 args = ["dlx", "@modelcontextprotocol/server-memory"]
 ```
 
+### `env` and secrets
+
+`env` sets environment variables for one server. A value of `secret:<name>` is filled in from the `[secrets]` table, so the token lives in Naka's environment and never in `naka.toml`, the agent's config or its prompt:
+
+```toml
+[secrets]
+github = { env = "GITHUB_TOKEN" }   # Naka reads $GITHUB_TOKEN at start-up
+
+[servers.github]
+command = "github-mcp-server"
+args = ["stdio"]
+env = { GITHUB_PERSONAL_ACCESS_TOKEN = "secret:github", GITHUB_READ_ONLY = "1" }
+```
+
+| Key | Where | Meaning |
+| --- | --- | --- |
+| `[secrets] <name> = { env = "VAR" }` | top level | A secret called `<name>`, read from the environment variable `VAR` when Naka starts. Naka refuses to start if `VAR` isn't set. |
+| `env` | `[servers.<id>]` | Variables for this server. Plain values are passed as written. |
+
+- A server gets only the secrets its own `env` names. The variables secrets come from (`GITHUB_TOKEN` above) are taken out of every server's environment, so one server can't read another's token.
+- In a sandbox, Naka passes them with `docker run -e NAME`, so values never appear on the command line.
+- Wherever a secret's value appears in the log, or in an answer going to the agent, Naka writes `[secret:<name>]` instead. Values shorter than 4 characters aren't masked.
+
 ### Sandbox
 
 A buggy or hostile server can do more than a call asks for, such as reading other files or sending data out. A sandbox limits what the server itself can reach ([ADR 0009](../decisions/0009-scope-and-sandbox.md)). It needs Docker, and is off unless you add the `sandbox` line.

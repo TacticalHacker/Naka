@@ -53,6 +53,9 @@ pub enum NakaError {
         "agent [{agent}] needs a key of at least 16 characters in the environment variable [{variable}]"
     )]
     Key { agent: String, variable: String },
+    /// A `[secrets]` entry whose environment variable isn't set.
+    #[error("secret [{secret}] needs the environment variable [{variable}], which isn't set")]
+    Secret { secret: String, variable: String },
     /// `naka serve` with no agent that has a key: nobody could connect.
     #[error("naka serve needs at least one [[agents]] block with key_env, so agents can sign in")]
     NoKeys,
