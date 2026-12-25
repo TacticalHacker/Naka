@@ -12,6 +12,7 @@ pub mod limits;
 pub mod logger;
 pub mod message_log;
 pub mod paths;
+pub mod plugins;
 pub mod policy;
 pub mod proxy;
 pub mod replay;

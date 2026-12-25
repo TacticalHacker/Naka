@@ -192,6 +192,29 @@ per_minutes = 60
 
 A call over a limit is denied before it reaches the server, and the replay page names the limit (`agent "claude" › rate_limits #1`). Only calls that run are counted: denied calls aren't. A held call over its limit is refused without asking you. Counts start again from zero each time Naka starts.
 
+## `[[plugins]]`
+
+**Optional.** Rule plugins: your own checks, compiled to WebAssembly, run on every matching call that the `[[agents]]` rules let through. A plugin can deny a call or hold it for your OK, never allow one the rules refuse. The interface is in [plugin-interface.md](../architecture/plugin-interface.md).
+
+```toml
+[[plugins]]
+name = "company-mail"
+file = "plugins/company-mail/target/wasm32-unknown-unknown/release/company_mail.wasm"
+tools = ["mail/send_email"]          # or ["*"] for every call
+config = { domains = "example.com" }  # text settings handed to the plugin
+```
+
+| Key | Type | Meaning |
+| --- | --- | --- |
+| `name` | string | Shown as the rule that decided (`plugin "company-mail"`). Each plugin needs its own. |
+| `file` | path | The `.wasm` file. `~/` means your home folder. Naka refuses to start if it's missing or won't load. |
+| `tools` | list of `server/tool`, or `"*"` | Which calls the plugin sees |
+| `config` | table of text values | Settings the plugin reads, such as allowed mail domains |
+
+Plugins run in order; the first deny wins. Each call gets 100 ms and 16 MiB, with no files, network or environment. A crash, a time-out or an answer Naka can't read denies the call.
+
+To build the example plugin: `rustup target add wasm32-unknown-unknown`, then `cargo build --release --target wasm32-unknown-unknown --manifest-path plugins/company-mail/Cargo.toml`.
+
 ## Over HTTP: `naka serve`
 
 `naka serve naka.toml` starts the same servers, with the same checks, but agents connect over HTTP (MCP's Streamable HTTP transport) at `http://<listen>/mcp` instead of starting Naka themselves. Several agents can connect at once, each with its own key, and each sees only its own tools:

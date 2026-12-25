@@ -6,6 +6,7 @@ license.workspace = true
 
 [dependencies]
 axum = "0.8.9"
+extism = "1.42.0"
 futures-core = "0.3"
 getrandom = "0.3"
 serde = { version = "1.0.230", features = ["derive"] }

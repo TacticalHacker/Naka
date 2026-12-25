@@ -259,3 +259,68 @@ fn hands_secrets_to_the_server_and_masks_them() {
     assert!(!log.contains(secret));
     assert!(log.contains("[secret:token]"));
 }
+
+/// The example `company-mail` plugin, built to WebAssembly once per run.
+/// Needs the target: `rustup target add wasm32-unknown-unknown`.
+fn company_mail_plugin() -> PathBuf {
+    static BUILD: std::sync::Once = std::sync::Once::new();
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/company-mail");
+    BUILD.call_once(|| {
+        let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_string());
+        let status = Command::new(cargo)
+            .args([
+                "build",
+                "--release",
+                "--target",
+                "wasm32-unknown-unknown",
+                "--manifest-path",
+            ])
+            .arg(root.join("Cargo.toml"))
+            .status()
+            .expect("cargo runs");
+        assert!(
+            status.success(),
+            "could not build the plugin; is the wasm32-unknown-unknown target installed?"
+        );
+    });
+    root.join("target/wasm32-unknown-unknown/release/company_mail.wasm")
+}
+
+#[test]
+fn a_plugin_denies_mail_to_outside_addresses() {
+    let dir = test_folder("plugin");
+    let rules = format!(
+        "[[agents]]\nagent = \"claude\"\nallowed_tools = [\"fake/echo\"]\n\n\
+         [[plugins]]\nname = \"company-mail\"\nfile = '{}'\ntools = [\"fake/echo\"]\nconfig = {{ domains = \"example.com\" }}\n",
+        company_mail_plugin().display()
+    );
+    let config = write_config(&dir, &rules);
+    let output = run_naka(
+        &config,
+        &[
+            request(
+                0,
+                "initialize",
+                json!({ "protocolVersion": "2025-06-18", "capabilities": {} }),
+            ),
+            call(
+                1,
+                "fake__echo",
+                json!({ "text": "hi", "to": "bob@example.com" }),
+            ),
+            call(
+                2,
+                "fake__echo",
+                json!({ "text": "hi", "to": ["bob@example.com", "eve@evil.test"] }),
+            ),
+        ],
+    );
+    assert_eq!(answer(&output, 1)["result"]["content"][0]["text"], "hi");
+    let denied = answer(&output, 2);
+    assert_eq!(denied["result"]["isError"], true);
+    let text = denied["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(
+        text.contains("eve@evil.test is not a company address"),
+        "{text}"
+    );
+}

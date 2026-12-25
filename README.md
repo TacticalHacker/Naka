@@ -64,7 +64,8 @@ For every tool call, Naka will eventually:
 | Path rules: limit file tools to certain folders, and never touch names like `.env` | |
 | Secrets kept in Naka: each server gets only its own tokens, and they're masked in the log | |
 | Fails closed: anything Naka can't read is refused, never passed on | gVisor as a stronger sandbox, on Linux |
-| Every message logged as JSON lines, in `/tmp/naka.log` (`%TEMP%\naka.log` on Windows) or the file you set in `[naka] log_file` | Rules as WASM plugins |
+| Your own rules as WebAssembly plugins (`[[plugins]]`), with an example that allows mail only to company addresses | |
+| Every message logged as JSON lines, in `/tmp/naka.log` (`%TEMP%\naka.log` on Windows) or the file you set in `[naka] log_file` | |
 | `naka replay`: a local page showing each call, which server it was for, who decided, why, and which rule | |
 | Rate limits per agent and tool, in `naka.toml` | |
 

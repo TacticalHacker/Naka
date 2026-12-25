@@ -2,7 +2,7 @@
 
 > Status: Draft · Last updated: 2026-12-25
 
-**Decided.** Roshan accepted this design with [ADR 0002](../decisions/0002-policy-rules-as-wasm-plugins.md) on 2026-12-25. No plugin code exists yet; the code will follow this page, and this page will be updated if building it shows a better way.
+**Decided.** Roshan accepted this design with [ADR 0002](../decisions/0002-policy-rules-as-wasm-plugins.md) on 2026-12-25. It is built: `crates/naka-core/src/plugins.rs` is the host, and `plugins/company-mail` is an example plugin in Rust.
 
 ## What a plugin is for
 
@@ -30,11 +30,11 @@ One JSON object, the same for every language:
   "server": "files",
   "tool": "write_file",
   "arguments": { "path": "/Users/roshan/notes.md", "content": "..." },
-  "time": "2026-12-25T10:15:00+05:30"
+  "time_ms": 1798000000000
 }
 ```
 
-`interface` is the version of this format, so old plugins keep working when we add fields. The plugin never sees secrets, the conversation, or other calls.
+`time_ms` is when the call arrived, in milliseconds since 1970 (plugins get no clock of their own). `interface` is the version of this format, so old plugins keep working when we add fields. The plugin never sees secrets, the conversation, or other calls.
 
 ## What a plugin answers
 
@@ -48,12 +48,12 @@ One JSON object, the same for every language:
 
 | What goes wrong | What Naka does |
 | --- | --- |
-| The plugin runs longer than its time limit (suggested: 50 ms) | Deny, reason "plugin [name] took too long" |
-| It uses more memory than its limit (suggested: 16 MB) | Deny |
+| The plugin runs longer than its time limit (100 ms) | Deny, reason "plugin [name] took too long" |
+| It uses more memory than its limit (16 MiB) | Deny |
 | It crashes, or answers something that isn't valid JSON in this shape | Deny |
 | The `.wasm` file is missing or won't load | Naka refuses to start, like a bad `naka.toml` |
 
-Plugins get no files, no network, no environment variables and no clock beyond the `time` field. A plugin that needs a list (company mail domains, say) gets it from its own config, below.
+Plugins get no files, no network, no environment variables and no clock beyond the `time_ms` field. A plugin that needs a list (company mail domains, say) gets it from its own config, below.
 
 ## How it looks in naka.toml
 

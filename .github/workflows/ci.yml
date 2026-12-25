@@ -42,6 +42,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
+          # For the example rule plugin, which the end-to-end tests build.
+          targets: wasm32-unknown-unknown
 
       # Caches ~/.cargo and target/ between runs. It must come after the
       # toolchain step, because the cache key includes the rustc version.

@@ -42,6 +42,7 @@ use crate::http::{self, AgentKey};
 use crate::limits::RateLimiter;
 use crate::logger::Logger;
 use crate::message_log::LogWriter;
+use crate::plugins::{CallCheck, Plugins};
 use crate::router::ToolTable;
 use crate::secrets::Secrets;
 use crate::upstream::Upstream;
@@ -180,6 +181,18 @@ impl Proxy {
         // server starts.
         let secrets = Secrets::load(&self.config.secrets, |name| std::env::var(name).ok())
             .map_err(|(secret, variable)| NakaError::Secret { secret, variable })?;
+        // Load the rule plugins: a missing or broken one stops Naka too.
+        let plugins = Plugins::load(&self.config.plugins)
+            .map_err(|(plugin, problem)| NakaError::Plugin { plugin, problem })?;
+        let checks: Option<Rc<RefCell<dyn CallCheck>>> = if plugins.is_empty() {
+            None
+        } else {
+            self.logger.info(
+                "proxy.plugins.loaded",
+                &format!("[{}] rule plugins loaded", self.config.plugins.len()),
+            );
+            Some(Rc::new(RefCell::new(plugins)))
+        };
         let run_id = self.logger.run_id();
         let mut upstreams = Vec::new();
         for (id, server_config) in &self.config.servers {
@@ -392,7 +405,7 @@ impl Proxy {
         // shared by all of that agent's sessions.
         let mut limiters: HashMap<String, Rc<RefCell<RateLimiter>>> = HashMap::new();
         let mut gateways: BTreeMap<u64, Gateway> = BTreeMap::new();
-        let first = self.new_gateway(&tools, &self.agent, 0, &mut limiters);
+        let first = self.new_gateway(&tools, &self.agent, 0, &mut limiters, &checks);
         // Tools the agent's rules don't mention are left out of its list.
         if let Mode::Stdio = mode {
             let hidden = total_tools - first.visible_tools().len();
@@ -474,7 +487,7 @@ impl Proxy {
                 Event::OpenSession { agent, done } => {
                     let session = next_session;
                     next_session += 1;
-                    let gateway = self.new_gateway(&tools, &agent, session, &mut limiters);
+                    let gateway = self.new_gateway(&tools, &agent, session, &mut limiters, &checks);
                     gateways.insert(session, gateway);
                     self.logger.info(
                         "proxy.session.opened",
@@ -607,6 +620,7 @@ impl Proxy {
         agent: &str,
         session: u64,
         limiters: &mut HashMap<String, Rc<RefCell<RateLimiter>>>,
+        checks: &Option<Rc<RefCell<dyn CallCheck>>>,
     ) -> Gateway {
         // Each gateway gets its own copy of the tool table and rules.
         // `clone` copies them, like a deep copy; they're small.
@@ -623,6 +637,9 @@ impl Proxy {
             .or_insert_with(|| Rc::new(RefCell::new(RateLimiter::new())));
         // Cloning an `Rc` copies the pointer, not the limiter.
         gateway.share_limiter(limiter.clone());
+        if let Some(checks) = checks {
+            gateway.use_checks(checks.clone());
+        }
         gateway
     }
 }
