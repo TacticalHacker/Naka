@@ -53,6 +53,9 @@ pub enum NakaError {
         "agent [{agent}] needs a key of at least 16 characters in the environment variable [{variable}]"
     )]
     Key { agent: String, variable: String },
+    /// A `[[plugins]]` block whose file is missing or won't load.
+    #[error("plugin [{plugin}] could not be loaded: {problem}")]
+    Plugin { plugin: String, problem: String },
     /// A `[secrets]` entry whose environment variable isn't set.
     #[error("secret [{secret}] needs the environment variable [{variable}], which isn't set")]
     Secret { secret: String, variable: String },

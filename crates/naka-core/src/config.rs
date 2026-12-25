@@ -3,6 +3,7 @@
 //! Every key is described in `docs/reference/config.md`. Why TOML, and why
 //! unknown keys are an error, is in `docs/decisions/0007-config-format.md`.
 
+use crate::plugins::PluginConfig;
 use crate::secrets::{SecretSource, secret_name};
 use std::collections::{BTreeMap, HashSet};
 use std::ffi::OsStr;
@@ -39,6 +40,9 @@ pub struct Config {
     /// name, from the `[secrets]` table. Optional.
     #[serde(default)]
     pub secrets: BTreeMap<String, SecretSource>,
+    /// Rule plugins, from `[[plugins]]` blocks. Optional.
+    #[serde(default)]
+    pub plugins: Vec<PluginConfig>,
     /// One entry per `[[agents]]` block in the file.
     ///
     /// There's no `#[serde(default)]` here on purpose: a file with no
@@ -263,7 +267,7 @@ impl ServerConfig {
 
 /// One part of a command, with `~` expanded if it starts with one. If there
 /// is no home folder to use, the part stays as it was.
-fn expand_arg(arg: &str, home: Option<&OsStr>) -> String {
+pub(crate) fn expand_arg(arg: &str, home: Option<&OsStr>) -> String {
     match expand_home(arg, home) {
         Some(path) => path.display().to_string(),
         None => arg.to_string(),
@@ -373,6 +377,27 @@ impl Config {
         }
 
         self.naka.check(&self.agents)?;
+
+        let mut names = HashSet::new();
+        for plugin in &self.plugins {
+            if plugin.name.is_empty() || !names.insert(plugin.name.as_str()) {
+                return Err(format!(
+                    "every [[plugins]] block needs its own name; `{}` is empty or used twice",
+                    plugin.name
+                ));
+            }
+            if plugin.tools.is_empty() {
+                return Err(format!(
+                    "plugin `{}` needs at least one tool in `tools` (or \"*\")",
+                    plugin.name
+                ));
+            }
+            for tool in &plugin.tools {
+                if tool != "*" {
+                    self.check_tool_key(&format!("plugin {}", plugin.name), "tools", tool)?;
+                }
+            }
+        }
 
         // `policy::check` stops at the first rule whose name matches, so a
         // second block for the same agent would be silently ignored. Refuse

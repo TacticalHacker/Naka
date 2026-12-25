@@ -81,9 +81,9 @@ Proposed tasks, sandbox first ([ADR 0009](decisions/0009-scope-and-sandbox.md)):
 
 Then the plugins ([ADR 0002](decisions/0002-policy-rules-as-wasm-plugins.md)):
 
-- [ ] Define the plugin interface: what a rule sees and what it can answer. The design is in [plugin-interface.md](architecture/plugin-interface.md).
-- [ ] Run plugins in a sandbox with time and memory limits
-- [ ] Example rules: "no deletes outside 9 AM to 6 PM", "mail only to company addresses", "mask card numbers"
+- [x] Define the plugin interface: what a rule sees and what it can answer. The design is in [plugin-interface.md](architecture/plugin-interface.md).
+- [x] Run plugins in a sandbox with time and memory limits (Extism, `[[plugins]]` in `naka.toml`)
+- [ ] Example rules: "no deletes outside 9 AM to 6 PM", "mail only to company addresses", "mask card numbers". "Mail only to company addresses" exists: `plugins/company-mail`.
 - [ ] Guide to writing a plugin, in Rust and one other language
 
 **Done when:** the "mail only to company addresses" rule blocks the prompt-injection demo (use case 6 in [vision.md](vision.md#use-cases)).

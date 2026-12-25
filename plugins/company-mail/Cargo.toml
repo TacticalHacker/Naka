@@ -1,0 +1,23 @@
+# An example Naka rule plugin. Not part of the workspace: it builds for
+# WebAssembly, not for your computer:
+#
+#   cargo build --release --target wasm32-unknown-unknown \
+#     --manifest-path plugins/company-mail/Cargo.toml
+#
+# The plugin lands in plugins/company-mail/target/wasm32-unknown-unknown/release/company_mail.wasm
+[package]
+name = "company-mail"
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[lib]
+# `cdylib` builds a library other programs load, here a .wasm file.
+crate-type = ["cdylib"]
+
+[dependencies]
+extism-pdk = "1.4.1"
+serde_json = "1.0.157"
+
+[workspace]

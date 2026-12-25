@@ -47,6 +47,7 @@ use crate::gate::{
 };
 use crate::limits::{Limited, RateLimiter};
 use crate::message_log::{Approval, Direction, Record};
+use crate::plugins::{CallCheck, CallInfo, Verdict};
 use crate::policy::{AgentRule, Decision, check};
 use crate::router::{Route, ToolTable};
 
@@ -140,6 +141,9 @@ pub struct Gateway {
     /// owners change it, with the borrow rules checked while running
     /// instead of while compiling. Fine here: everything runs on one thread.
     limiter: Rc<RefCell<RateLimiter>>,
+    /// Rule plugins, if naka.toml has any. `dyn CallCheck` is "some type
+    /// that checks calls": the real plugins, or a fake in tests.
+    checks: Option<Rc<RefCell<dyn CallCheck>>>,
 }
 
 impl Gateway {
@@ -162,6 +166,7 @@ impl Gateway {
             clock,
             approval_timeout_ms,
             limiter: Rc::new(RefCell::new(RateLimiter::new())),
+            checks: None,
         }
     }
 
@@ -174,6 +179,26 @@ impl Gateway {
     /// one agent share their limits.
     pub fn share_limiter(&mut self, limiter: Rc<RefCell<RateLimiter>>) {
         self.limiter = limiter;
+    }
+
+    /// Runs `checks` (the rule plugins) on every call the rules let through.
+    pub fn use_checks(&mut self, checks: Rc<RefCell<dyn CallCheck>>) {
+        self.checks = Some(checks);
+    }
+
+    /// Asks the plugins about a call. No plugins means allow.
+    fn plugin_verdict(&self, route: &Route, msg: &Value) -> Verdict {
+        let Some(checks) = &self.checks else {
+            return Verdict::Allow;
+        };
+        let call = CallInfo {
+            agent: &self.agent,
+            server: &route.server,
+            tool: &route.tool,
+            arguments: &msg["params"]["arguments"],
+            time_ms: self.clock.now_ms(),
+        };
+        checks.borrow_mut().check(&call)
     }
 
     /// Starts this gateway's call numbers at `first`. In `naka serve`, each
@@ -343,6 +368,10 @@ impl Gateway {
                     if let Err(limited) = self.rate_limit(&route, false) {
                         return limited_reply(line, &msg["id"], route, limited);
                     }
+                    // A plugin can still say no before anyone is asked.
+                    if let Verdict::Deny { reason, rule } = self.plugin_verdict(&route, msg) {
+                        return limited_reply(line, &msg["id"], route, Limited { reason, rule });
+                    }
                     let rule = refusal.rule.clone().unwrap_or_default();
                     return self.hold(line, msg, route, rule);
                 }
@@ -379,6 +408,31 @@ impl Gateway {
         }
 
         let route = Route { server, tool };
+        // The rule plugins, if any: they can deny the call, or ask for a
+        // person's OK, but never allow what naka.toml didn't.
+        match self.plugin_verdict(&route, msg) {
+            Verdict::Allow => {}
+            Verdict::Deny { reason, rule } => {
+                return limited_reply(line, &msg["id"], route, Limited { reason, rule });
+            }
+            Verdict::Ask { reason, rule } => {
+                if self.can_ask {
+                    if let Err(limited) = self.rate_limit(&route, false) {
+                        return limited_reply(line, &msg["id"], route, limited);
+                    }
+                    return self.hold(line, msg, route, rule);
+                }
+                let mut blocked = Record::new(Direction::Blocked, line);
+                blocked.outcome = Some(Outcome::Held);
+                blocked.reason = Some(reason.clone());
+                blocked.rule = Some(rule);
+                blocked.server = Some(route.server);
+                blocked.tool = Some(route.tool);
+                let reply =
+                    tool_error_reply(&msg["id"], &format!("Naka is holding this call: {reason}"));
+                return answer(blocked, reply);
+            }
+        }
         if let Err(limited) = self.rate_limit(&route, true) {
             return limited_reply(line, &msg["id"], route, limited);
         }
@@ -934,6 +988,55 @@ mod tests {
             to_servers(&gateway.from_agent(&call(4, "files__read_text_file"))).len(),
             1
         );
+    }
+
+    /// A plugin stand-in that denies any call whose arguments mention "evil",
+    /// and asks about any that mention "big".
+    struct FakeCheck;
+
+    impl CallCheck for FakeCheck {
+        fn check(&mut self, call: &CallInfo) -> Verdict {
+            let text = call.arguments.to_string();
+            if text.contains("evil") {
+                return Verdict::Deny {
+                    reason: "evil is not allowed".to_string(),
+                    rule: "plugin \"fake\"".to_string(),
+                };
+            }
+            if text.contains("big") {
+                return Verdict::Ask {
+                    reason: "big change".to_string(),
+                    rule: "plugin \"fake\"".to_string(),
+                };
+            }
+            Verdict::Allow
+        }
+    }
+
+    #[test]
+    fn plugins_can_deny_or_hold_an_allowed_call() {
+        let mut gateway = gateway();
+        gateway.use_checks(Rc::new(RefCell::new(FakeCheck)));
+        start_with_questions(&mut gateway);
+        let with = |id: u64, text: &str| {
+            json!({ "jsonrpc": "2.0", "id": id, "method": "tools/call",
+                    "params": { "name": "files__read_text_file", "arguments": { "path": text } } })
+            .to_string()
+        };
+        assert_eq!(to_servers(&gateway.from_agent(&with(1, "fine"))).len(), 1);
+
+        let denied = gateway.from_agent(&with(2, "evil"));
+        assert!(to_servers(&denied).is_empty());
+        assert!(
+            to_agent(&denied)[0]["result"]["content"][0]["text"]
+                .as_str()
+                .unwrap()
+                .contains("evil is not allowed")
+        );
+
+        let held = gateway.from_agent(&with(3, "big"));
+        assert!(to_servers(&held).is_empty());
+        assert_eq!(to_agent(&held)[0]["method"], "elicitation/create");
     }
 
     /// The handshake from an app that can show questions to the person.
