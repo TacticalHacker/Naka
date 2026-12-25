@@ -1,6 +1,6 @@
 # Config reference
 
-> Status: Current · Last updated: 2026-12-23
+> Status: Current · Last updated: 2026-12-25
 
 Every key Naka reads from its config file today. The file is TOML ([ADR 0007](../decisions/0007-config-format.md)), and its path is the only argument to `naka`:
 
@@ -84,7 +84,7 @@ A boxed server starts a little slower, more so on a Mac, where Docker runs in a 
 
 ## `[[agents]]`
 
-**Required.** One block per agent, listing the tools it may call. Calls are denied by default: any tool not listed in `allowed_tools` or `needs_approval` is refused.
+**Required.** One block per agent, listing the tools it may call. Calls are denied by default: any tool not listed in `allowed_tools` or `needs_approval` is refused, and left out of the tool list the agent sees.
 
 | Key | Type | Required | Meaning |
 | --- | --- | --- | --- |

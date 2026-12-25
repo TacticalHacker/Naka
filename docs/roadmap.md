@@ -1,6 +1,6 @@
 # Roadmap
 
-> Status: Draft · Last updated: 2026-12-23
+> Status: Draft · Last updated: 2026-12-25
 
 The first version was planned over about eight weeks, in four milestones. With approvals and the sandbox added ([ADR 0009](decisions/0009-scope-and-sandbox.md), proposed), it will likely take longer. Each milestone should end with something that runs and can be shown.
 
@@ -58,7 +58,7 @@ Proposed tasks:
 
 - [x] **Approvals:** a `needs_approval` call waits for a person to say yes or no, instead of being refused. Naka asks in the agent's app (MCP elicitation, which Claude Code shows as a question), as Roshan chose on Dec 23; the replay page shows the decision. Answering from elsewhere (Slack, the replay page) may come later.
 - [ ] Agent identity (for example, a key per agent)
-- [ ] Per-agent allow-list of servers and tools, deny by default. Works for one agent (`[[agents]]` in `naka.toml`), naming tools as `<server ID>/<tool>`.
+- [ ] Per-agent allow-list of servers and tools, deny by default. Works for one agent (`[[agents]]` in `naka.toml`), naming tools as `<server ID>/<tool>`; tools the agent can't use are hidden from its tool list.
 - [x] Path rules: limit file tools to folders and refuse names like `.env` (done early; see the [config reference](reference/config.md))
 - [ ] Secrets stored by Naka and added to upstream requests
 - [ ] Per-agent, per-tool rate limits

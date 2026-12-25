@@ -43,7 +43,7 @@ use crate::gate::{
     tool_error_reply,
 };
 use crate::message_log::{Approval, Direction, Record};
-use crate::policy::AgentRule;
+use crate::policy::{AgentRule, Decision, check};
 use crate::router::{Route, ToolTable};
 
 /// MCP versions Naka knows. Naka only relies on parts that are the same in
@@ -150,6 +150,35 @@ impl Gateway {
         }
     }
 
+    /// The tools this agent may use or ask for: the ones on its
+    /// `allowed_tools` or `needs_approval` lists. Every other tool is left
+    /// out of its tool list, so the model never sees (or tries) tools it
+    /// can't use. A call to a hidden tool is still refused, as before.
+    pub fn visible_tools(&self) -> Vec<Value> {
+        let mut visible = Vec::new();
+        for tool in self.tools.listing() {
+            // Every listed tool has a name and a route: the table made both.
+            // The `else { continue }` arms only guard against that changing.
+            let Some(name) = tool["name"].as_str() else {
+                continue;
+            };
+            let Some(route) = self.tools.route(name) else {
+                continue;
+            };
+            // `matches!` is a `match` that answers true or false: "does this
+            // value fit one of these patterns?" `|` lists two patterns, and
+            // `{ .. }` ignores the reason inside NeedsApproval.
+            let decision = check(&self.rules, &self.agent, &route.rule_key());
+            if matches!(
+                decision,
+                Ok(Decision::Allow | Decision::NeedsApproval { .. })
+            ) {
+                visible.push(tool.clone());
+            }
+        }
+        visible
+    }
+
     /// Handles one line from the agent.
     pub fn from_agent(&mut self, line: &str) -> Vec<Step> {
         // Real clients don't send empty lines, but stray newlines happen.
@@ -188,7 +217,7 @@ impl Gateway {
                 let reply = json!({
                     "jsonrpc": "2.0",
                     "id": id,
-                    "result": { "tools": self.tools.listing() }
+                    "result": { "tools": self.visible_tools() }
                 })
                 .to_string();
                 answer(Record::new(Direction::AgentToNaka, line), reply)
@@ -838,15 +867,35 @@ mod tests {
         for tool in tools {
             names.push(tool["name"].as_str().unwrap());
         }
+        // `files__write_file` is on no list for "claude", so it's hidden.
+        // `memory__create_entities` needs approval, so it stays.
         assert_eq!(
             names,
             [
                 "files__read_text_file",
-                "files__write_file",
                 "memory__read_graph",
                 "memory__create_entities"
             ]
         );
+    }
+
+    #[test]
+    fn an_agent_with_no_rules_sees_no_tools() {
+        let mut tools = ToolTable::new();
+        tools
+            .add_server("files", &[json!({ "name": "read_text_file" })])
+            .unwrap();
+        let clock = FakeClock(Rc::new(Cell::new(0)));
+        let gateway = Gateway::new(tools, vec![], "claude", Box::new(clock));
+        assert!(gateway.visible_tools().is_empty());
+    }
+
+    #[test]
+    fn a_hidden_tool_is_still_refused() {
+        let mut gateway = gateway();
+        let steps = gateway.from_agent(&call(9, "files__write_file"));
+        assert!(to_servers(&steps).is_empty());
+        assert_eq!(to_agent(&steps)[0]["result"]["isError"], true);
     }
 
     #[test]

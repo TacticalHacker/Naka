@@ -183,6 +183,7 @@ impl Proxy {
             ),
         );
 
+        let total_tools = tools.listing().len();
         let mut log = LogWriter::open(&self.log_path, self.logger.run_id()).await?;
         log.write_start(&self.agent, &self.config_path, &summaries)
             .await?;
@@ -264,6 +265,16 @@ impl Proxy {
             self.config.agents,
             &self.agent,
             Box::new(SystemClock),
+        );
+        // Tools the agent's rules don't mention are left out of its list.
+        let hidden = total_tools - gateway.visible_tools().len();
+        self.logger.info(
+            "proxy.tools.listed",
+            &format!(
+                "agent [{}] sees [{}] tools; [{hidden}] hidden because its rules don't allow them",
+                self.agent,
+                total_tools - hidden
+            ),
         );
         let mut stdout = tokio::io::stdout();
         let mut running = children.len();
