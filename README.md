@@ -12,7 +12,7 @@ Naka is a small gateway, written in Rust, that sits between AI agents (Claude, C
 > In India, a *naka* is a roadside checkpoint. Every vehicle stops, shows its papers, and is waved through or turned back. That is the whole idea.
 
 > [!NOTE]
-> **Naka is early.** It already works in front of several MCP servers at once on your own computer: your agent sees one list of tools, every call is checked against your rules, and everything shows up on a replay page. Calls that need your OK wait for you to allow them in Claude Code. Agent keys, secrets and plugins are still being built. See [what works today](#what-works-today).
+> **Naka is early.** It already works in front of several MCP servers at once on your own computer: your agent sees one list of tools, every call is checked against your rules, and everything shows up on a replay page. Calls that need your OK wait for you to allow them in Claude Code. Agents can also connect over HTTP with their own keys, and Naka holds their tokens, applies rate limits and runs your own WebAssembly rule plugins. It has no release yet: you build it from source. See [what works today](#what-works-today).
 
 ---
 
@@ -45,7 +45,7 @@ If you know API gateways or a reverse proxy like Nginx, it's the same idea, for 
 
 **What Naka sees.** Only tool calls ("read this file", "search GitHub for X") and what comes back. Your conversation with the AI, and your prompts, never pass through Naka.
 
-For every tool call, Naka will eventually:
+For every tool call, Naka:
 
 1. **Check who is asking.** Each agent has its own identity and its own list of allowed tools.
 2. **Apply your rules.** Built-in limits, plus rules you write as small WebAssembly plugins (for example, "block deletes outside 9 AM to 6 PM").
@@ -156,10 +156,10 @@ A first version over roughly two months:
 
 | Weeks | Milestone |
 | --- | --- |
-| 1-2 | A proxy that forwards MCP calls to several servers and logs each one. **Mostly done:** works over stdio; HTTP later. |
-| 3-4 | Per-agent allow-lists, approvals, and secrets added by the gateway. **Started early:** allow-lists, path rules and approvals work for one agent. |
-| 5-6 | An optional sandbox per server, then rules written as WASM plugins. **Started:** the Docker sandbox works. |
-| 7-8 | A web page that replays what an agent did, a launch post and a demo video. **Started early:** `naka replay` works locally. |
+| 1-2 | A proxy that forwards MCP calls to several servers and logs each one. **Done:** stdio and HTTP. |
+| 3-4 | Per-agent allow-lists, approvals, and secrets added by the gateway. **Done:** agent keys, allow-lists, path rules, approvals, rate limits and secrets. |
+| 5-6 | An optional sandbox per server, then rules written as WASM plugins. **Done:** Docker and gVisor sandboxes, WASM plugins with an example. |
+| 7-8 | A web page that replays what an agent did, a launch post and a demo video. **Started:** `naka replay` works locally and the release setup is ready; the launch post and video are still to do. |
 
 Details and progress: [docs/roadmap.md](docs/roadmap.md).
 

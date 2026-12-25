@@ -2,7 +2,7 @@
 
 > Status: Draft · Last updated: 2026-12-25
 
-**Everything on this page is proposed.** The only code so far is an early stdio proxy in front of several servers; what it does today is listed in the [security model](security-model.md#what-the-code-does-today). This page describes the shape we're aiming for, so that milestone 1 starts in the right direction. Settled choices are recorded in [decisions/](../decisions/README.md).
+**Most of this page is built.** What the code does today, in detail, is in the [security model](security-model.md#what-the-code-does-today). This page describes the shape of Naka and where each part lives in the code. Settled choices are recorded in [decisions/](../decisions/README.md).
 
 ## How it works today
 
@@ -53,14 +53,14 @@ Naka is a single binary. To agents, it looks like one MCP server. To the real MC
 
 | Component | Job | Milestone |
 | --- | --- | --- |
-| **Listener** | Accepts MCP connections from agents | 1 |
+| **Listener** | Accepts MCP connections from agents: stdio (`proxy.rs`) or HTTP (`http.rs`) | 1 |
 | **Router** | Knows which upstream server owns which tool; merges tool lists; forwards calls | 1 |
 | **Upstream connections** | Keeps connections to the real MCP servers | 1 |
 | **Audit log** | Records every call, decision and result, in order | 1 |
-| **Identity** | Works out which agent is calling | 2 |
-| **Policy engine** | Applies allow-lists, rate limits, then plugins; returns allow or deny with a reason | 2, 3 |
-| **Secrets** | Stores credentials; adds them to upstream requests only | 2 |
-| **Plugin host** | Runs WASM rule plugins in a sandbox with limits | 3 |
+| **Identity** | Works out which agent is calling: `[naka] agent` over stdio, the agent's key over HTTP | 2 |
+| **Policy engine** | Applies allow-lists and path rules (`policy.rs`, `paths.rs`), then plugins (`plugins.rs`) and rate limits (`limits.rs`); returns allow, deny or hold with a reason | 2, 3 |
+| **Secrets** | Reads credentials from the environment and hands each server its own; masks them in the log (`secrets.rs`) | 2 |
+| **Plugin host** | Runs WASM rule plugins in Extism with time and memory limits (`plugins.rs`) | 3 |
 | **Replay page** | Web page that reads the audit log and steps through a session | 4 |
 | **Config** | One file describing agents, servers, secrets references and rules | 1 onwards |
 
