@@ -6,6 +6,8 @@
 
 ## How it works today
 
+For a diagram you can step through, open [architecture.html](../architecture.html) in a browser.
+
 The early proxy already shows the core idea:
 
 ```

@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Naka architecture: how a tool call flows</title>
+<!--
+  Naka's architecture on one page, for people learning the code.
+  Self-contained on purpose: no fonts, scripts or images are loaded from
+  anywhere, so it works offline and from a clone (open it in a browser).
+  The script only adds and removes CSS classes and sets textContent.
+  Keep it in step with docs/architecture/overview.md and the code.
+-->
+<style>
+  :root {
+    --ink: #15171E; --paper: #F5F2EA; --orange: #E5532D;
+    --bg: #FBFAF6; --fg: var(--ink); --muted: #5C6070; --line: #C9C5BA;
+    --box: #FFFFFF; --soft: #EFEBE1; --ok: #2E7D4F; --no: #B3261E; --wait: #9A6700;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --orange: #F26A43; --bg: #111318; --fg: var(--paper); --muted: #A3A7B5;
+      --line: #3A3E4A; --box: #1A1D24; --soft: #22262F; --ok: #5CC28A; --no: #F28B82; --wait: #E3B341;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg);
+         font: 16px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+  main { max-width: 1060px; margin: 0 auto; padding: 32px 20px 64px; }
+  header { display: flex; align-items: center; gap: 14px; }
+  header svg { flex: none; }
+  h1 { font-size: 28px; margin: 0; }
+  h2 { font-size: 21px; margin: 44px 0 10px; }
+  p.lead { color: var(--muted); margin: 6px 0 0; }
+  code { font: 14px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+         background: var(--soft); padding: 1px 5px; border-radius: 4px; }
+  .note { border-left: 4px solid var(--orange); background: var(--soft);
+          padding: 10px 14px; border-radius: 0 6px 6px 0; margin: 16px 0; }
+  .diagram { background: var(--box); border: 1px solid var(--line); border-radius: 10px; padding: 8px; }
+  .diagram svg { width: 100%; height: auto; display: block; }
+
+  /* Diagram parts. Colours come from the variables above, so dark mode works. */
+  .b rect { fill: var(--box); stroke: var(--fg); stroke-width: 1.5; }
+  .b text { fill: var(--fg); font-size: 15px; font-weight: 600; }
+  .b text.s { fill: var(--muted); font-size: 12px; font-weight: 400; }
+  .plan rect { stroke: var(--muted); stroke-dasharray: 5 4; fill: var(--soft); }
+  .plan text { fill: var(--muted); }
+  .naka { fill: none; stroke: var(--fg); stroke-width: 3; }
+  .boxed { fill: none; stroke: var(--muted); stroke-dasharray: 6 5; stroke-width: 1.5; }
+  .lbl { fill: var(--muted); font-size: 12px; }
+  .title { fill: var(--fg); font-size: 17px; font-weight: 700; }
+  .ln { stroke: var(--fg); stroke-width: 2; fill: none; }
+  .ln.out { stroke: var(--orange); }
+  .ln.thin { stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 4 4; }
+  #arrow path { fill: var(--fg); } #arrow-o path { fill: var(--orange); } #arrow-m path { fill: var(--muted); }
+
+  /* Highlight for the step-through. */
+  .b, .ln { transition: opacity .2s; }
+  .stepping .b, .stepping .ln { opacity: .25; }
+  .stepping .hl { opacity: 1; }
+  .stepping .b.hl rect { stroke: var(--orange); stroke-width: 3; }
+  .stepping .ln.hl { stroke: var(--orange); stroke-width: 3; }
+
+  .stepper { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 14px 0 6px; }
+  button { font: inherit; font-size: 15px; padding: 7px 14px; border-radius: 8px; cursor: pointer;
+           border: 1px solid var(--line); background: var(--box); color: var(--fg); }
+  button.primary { background: var(--orange); border-color: var(--orange); color: #fff; }
+  button:disabled { opacity: .4; cursor: default; }
+  #step-count { color: var(--muted); font-size: 14px; }
+  #step-box { background: var(--soft); border-radius: 8px; padding: 12px 16px; min-height: 92px; }
+  #step-title { font-weight: 700; margin: 0 0 4px; }
+  #step-text { margin: 0; }
+  #step-code { margin: 6px 0 0; color: var(--muted); font-size: 14px; }
+
+  table { border-collapse: collapse; width: 100%; margin: 8px 0; font-size: 15px; }
+  th, td { text-align: left; vertical-align: top; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+  th { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+  .ok { color: var(--ok); font-weight: 600; } .no { color: var(--no); font-weight: 600; } .wait { color: var(--wait); font-weight: 600; }
+  ol.flow li { margin: 4px 0; }
+  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+  @media (max-width: 760px) { .cols { grid-template-columns: 1fr; } }
+  footer { margin-top: 48px; color: var(--muted); font-size: 14px; }
+</style>
+</head>
+<body>
+<main>
+
+<header>
+  <!-- The Naka mark: a road through a checkpoint; the road out is orange, "checked". -->
+  <svg width="48" height="48" viewBox="0 0 64 64" aria-hidden="true">
+    <path d="M32 32H59" stroke="var(--orange)" stroke-width="6" stroke-linecap="round"/>
+    <path d="M5 32H32" stroke="var(--fg)" stroke-width="6" stroke-linecap="round"/>
+    <rect x="17" y="12" width="30" height="40" rx="7" fill="none" stroke="var(--fg)" stroke-width="6"/>
+  </svg>
+  <div>
+    <h1>How Naka works</h1>
+    <p class="lead">The architecture, and the path of one tool call from Claude through Naka to an MCP server and back.</p>
+  </div>
+</header>
+
+<div class="note">
+  Solid boxes run today. <strong>Dashed grey boxes are planned</strong> (agent keys, secrets, rate limits, WASM rule plugins, HTTP), not built yet.
+  Source of truth: the code in <code>crates/</code>, then <code>docs/decisions/</code>, then the other docs. Last checked against the code on 2026-12-25.
+</div>
+
+<h2>The big picture</h2>
+<p>Claude Code starts Naka as if Naka were an MCP server. Naka starts the real servers behind itself, so every message has to pass through it. Each tool call is checked, then either sent on, held for your OK, or answered by Naka itself. Everything is written to a log that <code>naka replay</code> shows as a page.</p>
+
+<div class="diagram" id="diagram">
+<svg viewBox="0 0 1000 640" role="img" aria-labelledby="dg-title dg-desc">
+  <title id="dg-title">Naka architecture</title>
+  <desc id="dg-desc">Claude Code talks to Naka over stdio. Inside Naka a call passes the gate, the naka.toml rules, path rules and approval, then the router sends it to the right MCP server, optionally inside a Docker sandbox. Every message goes to the message log, which naka replay shows on a local web page.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z"/></marker>
+    <marker id="arrow-o" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z"/></marker>
+    <marker id="arrow-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z"/></marker>
+  </defs>
+
+  <!-- Agent side -->
+  <g class="b" id="d-agent">
+    <rect x="20" y="70" width="190" height="96" rx="10"/>
+    <text x="40" y="104">Claude Code</text>
+    <text class="s" x="40" y="126">the agent's app; starts</text>
+    <text class="s" x="40" y="143">naka naka.toml</text>
+  </g>
+  <g class="b" id="d-person">
+    <rect x="20" y="240" width="190" height="84" rx="10"/>
+    <text x="40" y="272">You</text>
+    <text class="s" x="40" y="294">answer "Allow this call?"</text>
+    <text class="s" x="40" y="311">in Claude Code</text>
+  </g>
+  <path class="ln" id="d-person-link" d="M115 238 V168" marker-end="url(#arrow)" marker-start="url(#arrow)"/>
+
+  <!-- stdio link agent <-> Naka -->
+  <path class="ln" id="d-in" d="M212 100 H262" marker-end="url(#arrow)"/>
+  <path class="ln out" id="d-back" d="M262 122 H212" marker-end="url(#arrow-o)"/>
+  <text class="lbl" x="220" y="88">stdio</text>
+
+  <!-- Naka -->
+  <rect class="naka" x="264" y="30" width="452" height="440" rx="16"/>
+  <text class="title" x="284" y="58">Naka</text>
+  <text class="lbl" x="336" y="58">one program, one naka.toml</text>
+
+  <g class="b" id="d-gate">
+    <rect x="284" y="78" width="250" height="56" rx="8"/>
+    <text x="300" y="102">Gate</text>
+    <text class="s" x="300" y="122">one JSON line; refuse what it can't read</text>
+  </g>
+  <path class="ln" id="d-g1" d="M409 136 V150" marker-end="url(#arrow)"/>
+  <g class="b" id="d-policy">
+    <rect x="284" y="152" width="250" height="56" rx="8"/>
+    <text x="300" y="176">Rules (naka.toml)</text>
+    <text class="s" x="300" y="196">allowed, needs approval, or denied</text>
+  </g>
+  <path class="ln" id="d-g2" d="M409 210 V224" marker-end="url(#arrow)"/>
+  <g class="b" id="d-paths">
+    <rect x="284" y="226" width="250" height="56" rx="8"/>
+    <text x="300" y="250">Path rules</text>
+    <text class="s" x="300" y="270">only inside allow_under; never .env</text>
+  </g>
+  <path class="ln" id="d-g3" d="M409 284 V298" marker-end="url(#arrow)"/>
+  <g class="b" id="d-approval">
+    <rect x="284" y="300" width="250" height="56" rx="8"/>
+    <text x="300" y="324">Approval</text>
+    <text class="s" x="300" y="344">ask the person; wait up to the time limit</text>
+  </g>
+  <path class="ln" id="d-ask" d="M282 328 H240 V150 H212" marker-end="url(#arrow)"/>
+  <path class="ln" id="d-g4" d="M409 358 V372" marker-end="url(#arrow)"/>
+  <g class="b" id="d-router">
+    <rect x="284" y="374" width="250" height="56" rx="8"/>
+    <text x="300" y="398">Router</text>
+    <text class="s" x="300" y="418">files__read_text_file goes to "files"</text>
+  </g>
+
+  <!-- Planned parts -->
+  <g class="b plan" id="d-plan">
+    <rect x="552" y="78" width="146" height="44" rx="8"/><text x="566" y="105" class="s">Agent keys</text>
+    <rect x="552" y="132" width="146" height="44" rx="8"/><text x="566" y="159" class="s">Rate limits</text>
+    <rect x="552" y="186" width="146" height="44" rx="8"/><text x="566" y="213" class="s">WASM rule plugins</text>
+    <rect x="552" y="240" width="146" height="44" rx="8"/><text x="566" y="267" class="s">Secrets added</text>
+    <rect x="552" y="294" width="146" height="44" rx="8"/><text x="566" y="321" class="s">HTTP listener</text>
+    <text x="566" y="362" class="s">planned (dashed)</text>
+  </g>
+
+  <!-- Servers -->
+  <rect class="boxed" x="756" y="52" width="226" height="134" rx="12"/>
+  <text class="lbl" x="770" y="74">Docker sandbox (optional)</text>
+  <g class="b" id="d-files">
+    <rect x="772" y="86" width="194" height="80" rx="10"/>
+    <text x="788" y="116">Server "files"</text>
+    <text class="s" x="788" y="138">sees only sandbox_folders;</text>
+    <text class="s" x="788" y="154">no network by default</text>
+  </g>
+  <g class="b" id="d-memory">
+    <rect x="772" y="216" width="194" height="70" rx="10"/>
+    <text x="788" y="246">Server "memory"</text>
+    <text class="s" x="788" y="268">a child program of Naka</text>
+  </g>
+  <g class="b plan" id="d-more">
+    <rect x="772" y="316" width="194" height="56" rx="10"/>
+    <text x="788" y="349" class="s">more [servers.&lt;id&gt;] ...</text>
+  </g>
+  <path class="ln" id="d-to-files" d="M536 400 H730 V126 H770" marker-end="url(#arrow)"/>
+  <path class="ln" id="d-to-memory" d="M730 251 H770" marker-end="url(#arrow)"/>
+  <text class="lbl" x="738" y="420">stdio, one per server</text>
+
+  <!-- Log and replay -->
+  <path class="ln thin" id="d-to-log" d="M490 472 V528" marker-end="url(#arrow-m)"/>
+  <text class="lbl" x="500" y="506">every message, both ways</text>
+  <g class="b" id="d-log">
+    <rect x="300" y="530" width="300" height="80" rx="10"/>
+    <text x="318" y="560">Message log (JSON lines)</text>
+    <text class="s" x="318" y="582">[naka] log_file, /tmp/naka.log by default;</text>
+    <text class="s" x="318" y="598">holds file contents, so it stays local</text>
+  </g>
+  <path class="ln thin" id="d-to-replay" d="M602 570 H690" marker-end="url(#arrow-m)"/>
+  <g class="b" id="d-replay">
+    <rect x="692" y="530" width="274" height="80" rx="10"/>
+    <text x="708" y="560">naka replay</text>
+    <text class="s" x="708" y="582">page at 127.0.0.1:7878: each call,</text>
+    <text class="s" x="708" y="598">who decided, why, which rule</text>
+  </g>
+</svg>
+</div>
+
+<h2>Follow one tool call</h2>
+<p>Step through what happens when Claude calls <code>files__read_text_file</code>. The diagram lights up the parts involved.</p>
+<div class="stepper">
+  <button id="prev" type="button">Back</button>
+  <button id="next" type="button" class="primary">Start</button>
+  <button id="reset" type="button">Show all</button>
+  <span id="step-count" aria-live="polite"></span>
+</div>
+<div id="step-box" aria-live="polite">
+  <p id="step-title">Press Start to follow a call.</p>
+  <p id="step-text">Each step names the file in <code>crates/naka-core/src/</code> that does it, so you can read the code alongside.</p>
+  <p id="step-code"></p>
+</div>
+
+<h2>What can happen to a call</h2>
+<table>
+  <thead><tr><th>Outcome</th><th>When</th><th>Who answers the agent</th><th>Does the server see it?</th></tr></thead>
+  <tbody>
+    <tr><td class="ok">Allowed</td><td>The tool is on the agent's <code>allowed_tools</code>, and any path rule passes</td><td>The server, through Naka</td><td>Yes</td></tr>
+    <tr><td class="wait">Held, then allowed</td><td>The tool is on <code>needs_approval</code> and you click allow in Claude Code</td><td>The server, through Naka</td><td>Yes, after your OK</td></tr>
+    <tr><td class="no">Held, then refused</td><td>You decline, close the question, or nobody answers within <code>approval_timeout_minutes</code> (10 by default)</td><td>Naka: "Naka did not run this call", with the reason, such as "you declined it" or "nobody answered within 10 minutes"</td><td>No</td></tr>
+    <tr><td class="no">Denied</td><td>Not on any list (deny by default), or a path rule fails</td><td>Naka: "Naka denied this call", with the reason and the rule</td><td>No</td></tr>
+    <tr><td class="no">Refused</td><td>Not valid JSON, not one JSON object, no tool name, or a tool Naka never listed</td><td>Naka, with an error, or "Naka refused this call: Naka has no tool called ..."</td><td>No</td></tr>
+  </tbody>
+</table>
+<p>Tools the agent can't use are hidden from its tool list too, so the model never sees them. A call to a hidden tool, if guessed, is still denied.</p>
+
+<div class="cols">
+<div>
+<h2>When Naka starts</h2>
+<ol class="flow">
+  <li>Read <code>naka.toml</code> and check it. Unknown keys, a rule for a server that isn't listed, or an <code>agent</code> with no <code>[[agents]]</code> block stop Naka with exit code 2.</li>
+  <li>For each <code>[servers.&lt;id&gt;]</code>: warn if it has no sandbox, then start its command, inside <code>docker run</code> if <code>sandbox = "docker"</code>.</li>
+  <li>Do the MCP handshake with each server, and read its tool list, page by page.</li>
+  <li>Build one tool table, naming each tool <code>&lt;server&gt;__&lt;tool&gt;</code>. Two tools with the same name stop Naka.</li>
+  <li>Write the run's details (agent, config, servers) as the log's first line.</li>
+  <li>Answer Claude's handshake and tool list itself. Servers never talk to Claude directly.</li>
+</ol>
+</div>
+<div>
+<h2>When Claude hangs up</h2>
+<ol class="flow">
+  <li>Claude closes Naka's stdin.</li>
+  <li>Naka stops reading new calls, but waits for answers to calls already sent.</li>
+  <li>It closes each server's stdin, so the servers stop.</li>
+  <li>A sandboxed server's container is removed (<code>docker rm -f</code>), even if Naka exits on an error.</li>
+</ol>
+<h2>The pieces of code</h2>
+<p>Two crates: <code>naka</code> (the program: reads the command line, then calls the core) and <code>naka-core</code> (everything else). A third, <code>naka-fake-server</code>, exists only for the end-to-end tests.</p>
+</div>
+</div>
+
+<table>
+  <thead><tr><th>File in naka-core/src</th><th>Its job</th></tr></thead>
+  <tbody>
+    <tr><td><code>config.rs</code></td><td>Reads and checks <code>naka.toml</code>: <code>[naka]</code>, <code>[servers.&lt;id&gt;]</code>, <code>[[agents]]</code></td></tr>
+    <tr><td><code>proxy.rs</code></td><td>Starts the servers, then runs the main loop: one event at a time from the agent, the servers and the clock</td></tr>
+    <tr><td><code>upstream.rs</code></td><td>Starts one server and does its handshake and tool list</td></tr>
+    <tr><td><code>sandbox.rs</code></td><td>Writes the <code>docker run</code> command for a boxed server, and removes the container at the end</td></tr>
+    <tr><td><code>router.rs</code></td><td>The tool table: <code>server__tool</code> names and which server owns each</td></tr>
+    <tr><td><code>gateway.rs</code></td><td>Decides what to do with each message: answer, forward, ask, or log. Pure, so it's easy to test</td></tr>
+    <tr><td><code>gate.rs</code></td><td>Reads one line from the agent and refuses what it can't read</td></tr>
+    <tr><td><code>policy.rs</code></td><td>Checks a tool against the agent's lists: allow, needs approval, or deny</td></tr>
+    <tr><td><code>paths.rs</code></td><td>Path rules on a call's arguments</td></tr>
+    <tr><td><code>message_log.rs</code>, <code>audit.rs</code></td><td>The JSON-lines log, and the shape of each entry</td></tr>
+    <tr><td><code>replay.rs</code></td><td><code>naka replay</code>: the local web page</td></tr>
+    <tr><td><code>logger.rs</code>, <code>clock.rs</code>, <code>error.rs</code>, <code>info.rs</code></td><td>Status lines on stderr, the time (swappable in tests), Naka's one error type, and version details</td></tr>
+  </tbody>
+</table>
+
+<footer>
+  More detail: <code>docs/architecture/overview.md</code>, <code>docs/architecture/security-model.md</code> and <code>docs/reference/config.md</code>.
+  The planned plugin design is in <code>docs/architecture/plugin-interface.md</code>.
+</footer>
+</main>
+
+<script>
+// The step-through. Each step lists the ids of diagram parts to light up.
+// Only classes and textContent change: no HTML is built from strings.
+const steps = [
+  { title: "1. Claude sends a tool call", ids: ["d-agent", "d-in"],
+    text: "Claude Code writes one line of JSON to Naka's stdin: a tools/call for files__read_text_file with a path argument.",
+    code: "proxy.rs: Event::FromAgent" },
+  { title: "2. The gate reads it", ids: ["d-gate", "d-in"],
+    text: "Naka parses the line. Anything that isn't one JSON object, or a tool call with no name, is refused here and never goes further.",
+    code: "gate.rs: read_message" },
+  { title: "3. The naka.toml rules decide", ids: ["d-policy", "d-g1"],
+    text: "Naka looks up the agent's block in [[agents]]. files/read_text_file is in allowed_tools, so it may go on. A tool on needs_approval would be held; any other tool is denied by default.",
+    code: "policy.rs: check" },
+  { title: "4. Path rules check the arguments", ids: ["d-paths", "d-g2"],
+    text: "The path must be a full path inside allow_under, with no part like .env. Naka removes .. and follows links before comparing.",
+    code: "paths.rs" },
+  { title: "5. If held: ask the person", ids: ["d-approval", "d-g3", "d-ask", "d-agent", "d-person", "d-person-link"],
+    text: "For a needs_approval tool, Naka sends an elicitation/create question back through Claude Code. You allow or decline. No answer within the time limit means no.",
+    code: "gateway.rs: approvals; [naka] approval_timeout_minutes" },
+  { title: "6. The router sends it on", ids: ["d-router", "d-g4", "d-to-files", "d-files"],
+    text: "Naka renames files__read_text_file back to read_text_file, gives it a new call number, and writes it to the files server, which may be running inside its Docker box.",
+    code: "router.rs, upstream.rs, sandbox.rs" },
+  { title: "7. The answer comes back", ids: ["d-files", "d-to-files", "d-router", "d-back", "d-agent"],
+    text: "The server answers. Naka puts Claude's original call number back on the answer and writes it to stdout. Claude never talks to the server directly.",
+    code: "proxy.rs: Event::FromServer" },
+  { title: "8. Everything is logged, and replayable", ids: ["d-to-log", "d-log", "d-to-replay", "d-replay"],
+    text: "Every message in both directions was written to the log as a JSON line, with the decision and the rule that made it. naka replay pairs calls with answers and shows them as cards.",
+    code: "message_log.rs, replay.rs" }
+];
+
+const diagram = document.getElementById("diagram");
+const prev = document.getElementById("prev");
+const next = document.getElementById("next");
+const reset = document.getElementById("reset");
+const count = document.getElementById("step-count");
+const title = document.getElementById("step-title");
+const text = document.getElementById("step-text");
+const code = document.getElementById("step-code");
+let current = -1;
+
+function show(index) {
+  current = index;
+  for (const el of diagram.querySelectorAll(".hl")) {
+    el.classList.remove("hl");
+  }
+  if (index < 0) {
+    diagram.classList.remove("stepping");
+    title.textContent = "Press Start to follow a call.";
+    text.textContent = "Each step names the file in crates/naka-core/src/ that does it, so you can read the code alongside.";
+    code.textContent = "";
+    count.textContent = "";
+    next.textContent = "Start";
+    prev.disabled = true;
+    next.disabled = false;
+    return;
+  }
+  const step = steps[index];
+  diagram.classList.add("stepping");
+  for (const id of step.ids) {
+    const el = document.getElementById(id);
+    if (el) {
+      el.classList.add("hl");
+    }
+  }
+  title.textContent = step.title;
+  text.textContent = step.text;
+  code.textContent = "In the code: " + step.code;
+  count.textContent = "Step " + (index + 1) + " of " + steps.length;
+  next.textContent = "Next";
+  prev.disabled = index === 0;
+  next.disabled = index === steps.length - 1;
+}
+
+next.addEventListener("click", function () { show(current + 1); });
+prev.addEventListener("click", function () { show(current - 1); });
+reset.addEventListener("click", function () { show(-1); });
+show(-1);
+</script>
+</body>
+</html>

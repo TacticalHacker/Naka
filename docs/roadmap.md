@@ -10,7 +10,7 @@ The milestones and their goals come from the original plan. The task lists and "
 
 | Milestone | Weeks | State |
 | --- | --- | --- |
-| 0. Docs and design | Now | Mostly done: ADR 0002 still open |
+| 0. Docs and design | Now | Mostly done: ADRs 0002, 0009, 0010 and 0011 are proposed, to agree with Nikhil |
 | 1. Proxy and logging | 1-2 | Mostly done: several servers over stdio; HTTP and the audit log entry left |
 | 2. Allow-lists, approvals and secrets | 3-4 | Started early: allow-list, path rules and approvals for one agent |
 | 3. Sandbox and WASM rule plugins | 5-6 | Started: Docker sandbox per server |
@@ -46,6 +46,8 @@ Proposed tasks:
 - [x] Connect to several upstream MCP servers from a config file (`[servers.<id>]` in `naka.toml`)
 - [x] Merge their tool lists into one, with names that can't clash (`<server ID>__<tool>`, [ADR 0006](decisions/0006-tool-naming.md))
 - [x] Forward each tool call to the right server and return the result
+- [x] One error type (`NakaError`, built with thiserror), and end-to-end tests that run the real program against a fake MCP server
+- [x] Naka's own settings in a `[naka]` table: agent name, log file, approval time limit
 - [ ] Write one log entry per call: time, agent, server, tool, inputs, result, duration. Every message is logged as a JSON line with its time, server and tool; `naka replay` pairs calls with results and shows the duration. Agent IDs come with identities.
 
 **Done when:** Claude can use tools from two different MCP servers through one Naka address, and every call shows up in the log.

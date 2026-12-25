@@ -1,6 +1,6 @@
 # Glossary
 
-> Status: Draft · Last updated: 2026-12-23
+> Status: Draft · Last updated: 2026-12-25
 
 Words we use across Naka's code and docs. Use these terms consistently; add new ones here when they appear.
 
@@ -13,6 +13,8 @@ Words we use across Naka's code and docs. Use these terms consistently; add new 
 | **Decision** | The result of the policy check for one call: *allow* or *deny*, with a reason. |
 | **Decision record (ADR)** | A short document in [decisions/](decisions/README.md) explaining a big technical choice. |
 | **Downstream** | The agent side of Naka. Agents are downstream clients. |
+| **Elicitation** | An MCP request in which a server asks the agent's app to show the person a question. Naka uses it for approvals: Claude Code shows "Allow this call?" and sends back the answer. |
+| **Fake server** | `naka-fake-server`, a tiny MCP server in this repo that exists only so the end-to-end tests can run the real `naka` program without Node.js or a network. |
 | **Gateway** | What Naka is: a single entry point that sits between agents and MCP servers. |
 | **MCP** | [Model Context Protocol](https://modelcontextprotocol.io/), the open protocol agents use to discover and call tools. |
 | **MCP client** | The part of an agent that speaks MCP. Naka acts as an MCP client towards upstream servers. |
