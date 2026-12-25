@@ -63,7 +63,7 @@ Proposed tasks:
 - [ ] Per-agent allow-list of servers and tools, deny by default. Works for one agent (`[[agents]]` in `naka.toml`), naming tools as `<server ID>/<tool>`; tools the agent can't use are hidden from its tool list.
 - [x] Path rules: limit file tools to folders and refuse names like `.env` (done early; see the [config reference](reference/config.md))
 - [ ] Secrets stored by Naka and added to upstream requests
-- [ ] Per-agent, per-tool rate limits
+- [x] Per-agent, per-tool rate limits (`[[agents.rate_limits]]`)
 - [x] Denied calls are logged with the reason, and with the part of `naka.toml` that decided
 
 **Done when:** two agents with different allow-lists see different tools, a blocked call is refused with a clear reason, a held call goes through once a person approves it, and no token appears in any agent's config or prompt.

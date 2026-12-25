@@ -43,6 +43,7 @@ use crate::gate::{
     INVALID_REQUEST, METHOD_NOT_FOUND, Outcome, judge_call, read_message, rpc_error_reply,
     tool_error_reply,
 };
+use crate::limits::{Limited, RateLimiter};
 use crate::message_log::{Approval, Direction, Record};
 use crate::policy::{AgentRule, Decision, check};
 use crate::router::{Route, ToolTable};
@@ -129,6 +130,8 @@ pub struct Gateway {
     /// How long a held call waits for the person, from `[naka]
     /// approval_timeout_minutes`.
     approval_timeout_ms: u64,
+    /// Counts recent calls, for `[[agents.rate_limits]]`.
+    limiter: RateLimiter,
 }
 
 impl Gateway {
@@ -150,6 +153,27 @@ impl Gateway {
             held: HashMap::new(),
             clock,
             approval_timeout_ms,
+            limiter: RateLimiter::new(),
+        }
+    }
+
+    /// Checks this agent's rate limits for `route`. With `count` true, a
+    /// call that fits is also counted (it's about to run).
+    fn rate_limit(&mut self, route: &Route, count: bool) -> Result<(), Limited> {
+        let now = self.clock.now_ms();
+        // Find this agent's limits. An agent with no block has none, but
+        // its calls are refused before they get here anyway.
+        let mut limits: &[crate::limits::RateLimit] = &[];
+        for rule in &self.rules {
+            if rule.agent == self.agent {
+                limits = &rule.rate_limits;
+            }
+        }
+        let key = route.rule_key();
+        if count {
+            self.limiter.take(&self.agent, limits, &key, now)
+        } else {
+            self.limiter.check(&self.agent, limits, &key, now)
         }
     }
 
@@ -281,8 +305,14 @@ impl Gateway {
                     && let Some(route) = &refusal.route
                     && !self.stopped.contains(&route.server)
                 {
+                    // No point asking the person about a call that's over
+                    // its limit: refuse it now.
+                    let route = route.clone();
+                    if let Err(limited) = self.rate_limit(&route, false) {
+                        return limited_reply(line, &msg["id"], route, limited);
+                    }
                     let rule = refusal.rule.clone().unwrap_or_default();
-                    return self.hold(line, msg, route.clone(), rule);
+                    return self.hold(line, msg, route, rule);
                 }
                 let mut blocked = Record::new(Direction::Blocked, line);
                 blocked.outcome = Some(refusal.outcome);
@@ -316,9 +346,12 @@ impl Gateway {
             return answer(blocked, reply);
         }
 
-        let call_id = self.new_call_id();
-        let forwarded = forwarded_line(msg, call_id, &tool);
         let route = Route { server, tool };
+        if let Err(limited) = self.rate_limit(&route, true) {
+            return limited_reply(line, &msg["id"], route, limited);
+        }
+        let call_id = self.new_call_id();
+        let forwarded = forwarded_line(msg, call_id, &route.tool);
         self.send_to_server(
             line,
             msg["id"].clone(),
@@ -475,6 +508,14 @@ impl Gateway {
                 held.route.server
             );
             steps.extend(refuse_held(&held, &text));
+            return steps;
+        }
+        // The limit may have filled up while the person was deciding.
+        if let Err(limited) = self.rate_limit(&held.route, true) {
+            steps.extend(refuse_held(
+                &held,
+                &format!("Naka did not run this call: {}", limited.reason),
+            ));
             return steps;
         }
         let rule = format!("{}, allowed by you", held.rule);
@@ -682,6 +723,18 @@ fn forwarded_line(msg: &Value, call_id: u64, tool: &str) -> String {
     forwarded.to_string()
 }
 
+/// Steps that refuse a call that went over a rate limit.
+fn limited_reply(line: &str, id: &Value, route: Route, limited: Limited) -> Vec<Step> {
+    let mut blocked = Record::new(Direction::Blocked, line);
+    blocked.outcome = Some(Outcome::Denied);
+    blocked.reason = Some(limited.reason.clone());
+    blocked.rule = Some(limited.rule);
+    blocked.server = Some(route.server);
+    blocked.tool = Some(route.tool);
+    let reply = tool_error_reply(id, &format!("Naka denied this call: {}", limited.reason));
+    answer(blocked, reply)
+}
+
 /// Steps that refuse a held call: log Naka's answer and send it.
 fn refuse_held(held: &Held, text: &str) -> Vec<Step> {
     let reply = tool_error_reply(&held.agent_id, text);
@@ -808,8 +861,46 @@ mod tests {
             ],
             needs_approval: vec!["memory/create_entities".to_string()],
             path_rules: vec![],
+            rate_limits: Vec::new(),
         }];
         Gateway::new(tools, rules, "claude", Box::new(clock), TEN_MINUTES)
+    }
+
+    #[test]
+    fn a_rate_limit_refuses_calls_over_it_until_the_window_passes() {
+        let clock = FakeClock(Rc::new(Cell::new(0)));
+        let mut gateway = gateway_with_clock(clock.clone());
+        // One call to read_text_file per minute.
+        gateway.rules[0].rate_limits.push(crate::limits::RateLimit {
+            tools: vec!["files/read_text_file".to_string()],
+            calls: 1,
+            per_minutes: 1,
+        });
+        assert_eq!(
+            to_servers(&gateway.from_agent(&call(1, "files__read_text_file"))).len(),
+            1
+        );
+
+        let refused = gateway.from_agent(&call(2, "files__read_text_file"));
+        assert!(to_servers(&refused).is_empty(), "the server never sees it");
+        let text = to_agent(&refused)[0]["result"]["content"][0]["text"].clone();
+        assert!(
+            text.as_str().unwrap().contains("rate limit reached"),
+            "{text}"
+        );
+
+        // Other tools aren't limited.
+        assert_eq!(
+            to_servers(&gateway.from_agent(&call(3, "memory__read_graph"))).len(),
+            1
+        );
+
+        // A minute later, the limit has room again.
+        clock.0.set(60_000);
+        assert_eq!(
+            to_servers(&gateway.from_agent(&call(4, "files__read_text_file"))).len(),
+            1
+        );
     }
 
     /// The handshake from an app that can show questions to the person.

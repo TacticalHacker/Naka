@@ -7,6 +7,7 @@ pub mod error;
 pub mod gate;
 pub mod gateway;
 pub mod info;
+pub mod limits;
 pub mod logger;
 pub mod message_log;
 pub mod paths;

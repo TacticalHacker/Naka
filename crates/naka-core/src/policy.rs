@@ -3,6 +3,7 @@
 use serde::Deserialize;
 use serde_json::Value;
 
+use crate::limits::RateLimit;
 use crate::paths::PathRule;
 
 /// The answer for one tool call.
@@ -46,6 +47,10 @@ pub struct AgentRule {
     /// each one is an `[[agents.path_rules]]` block under its agent. Optional.
     #[serde(default)]
     pub path_rules: Vec<PathRule>,
+    /// Caps on how often this agent may call some tools. In TOML, each one
+    /// is an `[[agents.rate_limits]]` block. Optional.
+    #[serde(default)]
+    pub rate_limits: Vec<RateLimit>,
 }
 
 /// Checks one call. A known agent always gets a Decision;
@@ -184,6 +189,7 @@ mod tests {
                 allow_under: vec![WORK.to_string()],
                 deny_names: vec![],
             }],
+            rate_limits: Vec::new(),
         }]
     }
 
