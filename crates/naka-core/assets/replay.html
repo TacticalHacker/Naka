@@ -119,7 +119,7 @@
     <ul>
       <li><span class="badge allowed">allowed</span> Naka found the tool in your rules and passed the call on. The server did the work and answered.</li>
       <li><span class="badge denied">denied</span> Naka stopped it. The server never saw the call. The card says which rule stopped it and why.</li>
-      <li><span class="badge held">held</span> The tool needs a person's OK (<code>needs_approval</code>). Naka asks you in the agent's app, such as Claude Code. If you allow it, the card turns <span class="badge allowed">allowed</span> and says so; if you decline, close the question or don't answer within 10 minutes, it stays held and Naka refuses it. Apps that can't show questions get a refusal straight away.</li>
+      <li><span class="badge held">held</span> The tool needs a person's OK (<code>needs_approval</code>). Naka asks you in the agent's app, such as Claude Code. If you allow it, the card turns <span class="badge allowed">allowed</span> and says so; if you decline, close the question or don't answer in time (10 minutes unless naka.toml says otherwise), it stays held and Naka refuses it. Apps that can't show questions get a refusal straight away.</li>
       <li><span class="badge invalid">invalid</span> The message wasn't a valid tool call, so Naka refused it before checking any rule.</li>
       <li><span class="server-error">Server said no</span> Naka allowed the call, but the server itself refused or failed. That decision was the server's, not Naka's. If the server runs in a sandbox, the card says so: the box may be what stopped it ("blocked by the box"), for example when a file sits in a folder the box hides.</li>
     </ul>

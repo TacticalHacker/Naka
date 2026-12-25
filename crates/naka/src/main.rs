@@ -5,46 +5,25 @@
 //! Usage:
 //!
 //! ```text
-//! naka <config file>        run the proxy, starting the servers in the file
-//! naka replay [log file]    show the replay page
+//! naka <config file>                     run the proxy, starting the servers in the file
+//! naka replay [log file | config file]   show the replay page
 //! ```
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use naka_core::config::Config;
+use naka_core::config::{Config, default_log_path};
 use naka_core::logger::Logger;
 use naka_core::message_log::now_ms;
 use naka_core::proxy::Proxy;
 use naka_core::replay;
 
-/// Where every message is logged: `/tmp/naka.log` on macOS and Linux, and
-/// `naka.log` in the temp folder on Windows, which has no `/tmp` (usually
-/// `C:\Users\<you>\AppData\Local\Temp\naka.log`). A fixed place is fine for
-/// now; it moves into the config with the audit log work later in milestone 1.
-///
-/// macOS keeps `/tmp/naka.log` rather than `temp_dir()`, because there
-/// `temp_dir()` is a long per-user folder under `/var/folders`, and the docs
-/// and the replay page's default both say `/tmp/naka.log`.
-fn log_path() -> PathBuf {
-    if cfg!(windows) {
-        std::env::temp_dir().join("naka.log")
-    } else {
-        PathBuf::from("/tmp/naka.log")
-    }
-}
-
-/// Until agents get their own keys (milestone 2), every caller is checked
-/// as the agent named "claude", so the config needs an `[[agents]]` block
-/// with that name.
-const AGENT: &str = "claude";
-
 /// Where `naka replay` serves its page: http://127.0.0.1:7878
 const REPLAY_PORT: u16 = 7878;
 
 const USAGE: &str = "usage:
-  naka <config file>        run the proxy, starting the servers in the file
-  naka replay [log file]    show the replay page";
+  naka <config file>                     run the proxy, starting the servers in the file
+  naka replay [log file | config file]   show the replay page";
 
 // `#[tokio::main]` sets up Tokio's async runtime and runs `main` inside it.
 // Node has its event loop built in; Rust leaves the choice of runtime to
@@ -60,7 +39,17 @@ async fn main() -> ExitCode {
         && command == "replay"
     {
         let log = match rest {
-            [] => log_path(),
+            [] => default_log_path(),
+            // A config file: use the log file it names in `[naka]`. The
+            // `if` after the pattern (a match guard) picks this arm only
+            // for names ending in `.toml`.
+            [path] if path.ends_with(".toml") => match Config::load(Path::new(path)) {
+                Ok(config) => config.naka.log_path(),
+                Err(e) => {
+                    eprintln!("naka replay: {e}");
+                    return ExitCode::from(2);
+                }
+            },
             [path] => PathBuf::from(path),
             _ => {
                 eprintln!("{USAGE}");
@@ -104,13 +93,7 @@ async fn main() -> ExitCode {
         }
     };
 
-    let proxy = Proxy::new(
-        config,
-        AGENT,
-        PathBuf::from(config_path),
-        log_path(),
-        logger.clone(),
-    );
+    let proxy = Proxy::new(config, PathBuf::from(config_path), logger.clone());
     match proxy.run().await {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {

@@ -5,6 +5,14 @@
 # Every key is described in docs/reference/config.md. Unknown keys are an
 # error, so a typo stops Naka from starting instead of quietly doing nothing.
 
+# Optional. Naka's own settings. Every key has a default, shown here, so you
+# can leave the whole table out.
+#
+# [naka]
+# agent = "claude"                  # the [[agents]] block calls are checked as
+# log_file = "/tmp/naka.log"        # where every message is logged
+# approval_timeout_minutes = 10     # how long a held call waits for your OK
+
 # The MCP servers Naka starts and sits in front of, one [servers.<id>] table
 # each. The ID (here "files" and "memory") is your name for the server:
 # lowercase letters, digits and hyphens, up to 20 characters.

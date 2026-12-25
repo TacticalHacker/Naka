@@ -77,18 +77,14 @@ pub struct Proxy {
 }
 
 impl Proxy {
-    pub fn new(
-        config: Config,
-        agent: &str,
-        config_path: PathBuf,
-        log_path: PathBuf,
-        logger: Logger,
-    ) -> Proxy {
+    /// The agent name and the log file come from the config's `[naka]`
+    /// table; `config_path` is only recorded in the log.
+    pub fn new(config: Config, config_path: PathBuf, logger: Logger) -> Proxy {
         Proxy {
+            agent: config.naka.agent.clone(),
+            log_path: config.naka.log_path(),
             config,
-            agent: agent.to_string(),
             config_path,
-            log_path,
             logger,
         }
     }
@@ -276,6 +272,7 @@ impl Proxy {
             self.config.agents,
             &self.agent,
             Box::new(SystemClock),
+            self.config.naka.approval_timeout_ms(),
         );
         // Tools the agent's rules don't mention are left out of its list.
         let hidden = total_tools - gateway.visible_tools().len();

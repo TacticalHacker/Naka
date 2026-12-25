@@ -20,11 +20,29 @@ Naka reads and checks the whole file before it starts any server. It refuses to 
 - a required key is missing, or there are no `[servers.<id>]` tables
 - a server ID isn't 1 to 20 lowercase letters, digits and hyphens
 - two `[[agents]]` blocks have the same `agent` name
+- `[naka] agent` names no `[[agents]]` block, `approval_timeout_minutes` is outside 1 to 1440, or `log_file` is empty
 - a rule names a tool without its server (`read_text_file` instead of `files/read_text_file`), or on a server that has no `[servers.<id>]` table
 - a server has `sandbox_` keys but no `sandbox` line, or `sandbox` without `sandbox_image`, or a sandbox folder that doesn't start with `/` or `~/`
 - a path rule is empty, has an `allow_under` folder that isn't a full path (`/work`, or `C:\work` on Windows) and doesn't start with `~/`, or covers a tool that isn't in `allowed_tools`
 
 Then it starts each server, in server ID order, and asks for its tools. It refuses to start if a server can't be started, doesn't finish its start-up within 2 minutes, or if two tools would get the same name (see [Tool names](#tool-names)).
+
+## `[naka]`
+
+**Optional.** Naka's own settings. Every key has a default, so you can leave the table out.
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `agent` | string | `"claude"` | The `[[agents]]` block every call is checked against, until agents get their own keys (milestone 2). There must be a block with this name. |
+| `log_file` | string | `/tmp/naka.log` (`naka.log` in the temp folder on Windows) | Where every message is logged. A leading `~/` means your home folder. `naka replay naka.toml` opens this file. |
+| `approval_timeout_minutes` | whole number, 1 to 1440 | `10` | How long a held call waits for your OK before Naka refuses it. |
+
+```toml
+[naka]
+agent = "claude"
+log_file = "~/naka-logs/naka.log"
+approval_timeout_minutes = 5
+```
 
 ## `[servers.<id>]`
 
@@ -88,7 +106,7 @@ A boxed server starts a little slower, more so on a Mac, where Docker runs in a 
 
 | Key | Type | Required | Meaning |
 | --- | --- | --- | --- |
-| `agent` | string | Yes | The agent's name. Until agents get their own identity (milestone 2), Naka checks every call as `claude`, so you need a block with this name. |
+| `agent` | string | Yes | The agent's name. Until agents get their own identity (milestone 2), Naka checks every call as the agent named in `[naka] agent` (`claude` by default), so you need a block with that name. |
 | `allowed_tools` | list of strings | Yes | Tools the agent may call, each as `<server ID>/<tool>`, such as `files/list_directory`. |
 | `needs_approval` | list of strings | No (default empty) | Tools that need a person's OK, named the same way. See [Approvals](#approvals). |
 
@@ -103,7 +121,7 @@ needs_approval = ["files/write_file", "memory/create_entities"]
 
 ### Approvals
 
-When the agent calls a tool on its `needs_approval` list, Naka holds the call and asks you in the agent's app, using MCP's built-in way for a server to ask the user a question (called *elicitation*). Claude Code shows it as a small form with the agent, the tool, the server, the arguments and the rule. The call runs only if you tick **Allow this call** and accept. It is refused if you decline, close the question, accept without ticking the box, or nobody answers within 10 minutes. The agent then gets a "Naka did not run this call" message saying why.
+When the agent calls a tool on its `needs_approval` list, Naka holds the call and asks you in the agent's app, using MCP's built-in way for a server to ask the user a question (called *elicitation*). Claude Code shows it as a small form with the agent, the tool, the server, the arguments and the rule. The call runs only if you tick **Allow this call** and accept. It is refused if you decline, close the question, accept without ticking the box, or nobody answers within `[naka] approval_timeout_minutes` (10 by default). The agent then gets a "Naka did not run this call" message saying why.
 
 If the agent's app doesn't support these questions, Naka refuses the call straight away with a "holding this call" message, as before. Path rules don't apply to `needs_approval` tools: you see the arguments in the question and decide.
 
