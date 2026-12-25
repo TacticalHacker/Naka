@@ -9,7 +9,8 @@
 //! - It lists its tools in two pages, to test that Naka follows `nextCursor`.
 //! - Tools: `echo` (returns its `text` argument), `add` (adds `a` and `b`) and
 //!   `slow` (answers after half a second, to test that Naka waits for
-//!   answers when the agent hangs up).
+//!   answers when the agent hangs up), and `env` (returns one of its
+//!   environment variables, to test secrets).
 //! - It stops when its stdin closes, as the MCP spec asks.
 //!
 //! Plain blocking std I/O on purpose: a test helper should be the simplest
@@ -59,7 +60,7 @@ fn main() {
                     "tools": [tool("echo"), tool("add")],
                     "nextCursor": "page-2"
                 }),
-                Some(_) => json!({ "tools": [tool("slow")] }),
+                Some(_) => json!({ "tools": [tool("slow"), tool("env")] }),
             },
             "tools/call" => call(&msg["params"]),
             // Notifications have no id and get no answer.
@@ -93,6 +94,11 @@ fn call(params: &Value) -> Value {
         Some("add") => {
             let sum = arguments["a"].as_i64().unwrap_or(0) + arguments["b"].as_i64().unwrap_or(0);
             sum.to_string()
+        }
+        // Reads one of the server's environment variables, to test secrets.
+        Some("env") => {
+            let name = arguments["name"].as_str().unwrap_or("");
+            std::env::var(name).unwrap_or_default()
         }
         Some("slow") => {
             sleep(Duration::from_millis(500));

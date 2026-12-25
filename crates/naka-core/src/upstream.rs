@@ -69,10 +69,14 @@ pub enum StartError {
 
 impl Upstream {
     /// Starts the server for `id` and gets it ready.
+    /// `env` is the server's own environment variables, secrets filled in;
+    /// `hidden` are variables it must not get from Naka's environment.
     pub async fn start(
         id: &str,
         config: &ServerConfig,
         run_id: u64,
+        env: &[(String, String)],
+        hidden: &[String],
     ) -> Result<Upstream, StartError> {
         let started = Instant::now();
         // The server's own command, or the `docker run` that boxes it.
@@ -85,8 +89,17 @@ impl Upstream {
         } else {
             None
         };
-        let mut child = Command::new(program(&command[0]))
-            .args(&command[1..])
+        // The builder is a value we change step by step, like a Java
+        // builder object, so we can add the environment in loops.
+        let mut launch = Command::new(program(&command[0]));
+        launch.args(&command[1..]);
+        for name in hidden {
+            launch.env_remove(name);
+        }
+        for (name, value) in env {
+            launch.env(name, value);
+        }
+        let mut child = launch
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             // The server's own error messages go to Naka's stderr, so they

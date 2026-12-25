@@ -17,17 +17,20 @@ const CLAUDE_KEY: &str = "claude-key-0123456789";
 const READER_KEY: &str = "reader-key-0123456789";
 
 fn fake_server() -> PathBuf {
-    let dir = Path::new(NAKA).parent().expect("naka sits in a folder");
-    let path = dir.join(format!("naka-fake-server{}", std::env::consts::EXE_SUFFIX));
-    if !path.exists() {
+    // Build it once per test run (a quick no-op when it's up to date), so a
+    // stale copy from an older build is never used. `Once` runs the closure
+    // the first time only, even with tests running in parallel.
+    static BUILD: std::sync::Once = std::sync::Once::new();
+    BUILD.call_once(|| {
         let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_string());
         let status = Command::new(cargo)
             .args(["build", "-p", "naka-fake-server"])
             .status()
             .expect("cargo runs");
-        assert!(status.success());
-    }
-    path
+        assert!(status.success(), "could not build naka-fake-server");
+    });
+    let dir = Path::new(NAKA).parent().expect("naka sits in a folder");
+    dir.join(format!("naka-fake-server{}", std::env::consts::EXE_SUFFIX))
 }
 
 /// A free port: ask the system for one, then let it go.

@@ -43,6 +43,7 @@ use crate::limits::RateLimiter;
 use crate::logger::Logger;
 use crate::message_log::LogWriter;
 use crate::router::ToolTable;
+use crate::secrets::Secrets;
 use crate::upstream::Upstream;
 
 /// How long servers get to answer waiting calls and exit after the agent
@@ -175,6 +176,10 @@ impl Proxy {
         // Start every server, one after the other, in server ID order. If
         // any fails, Naka refuses to start: better a clear error now than an
         // agent that's quietly missing tools.
+        // Read every secret first: a missing one stops Naka before any
+        // server starts.
+        let secrets = Secrets::load(&self.config.secrets, |name| std::env::var(name).ok())
+            .map_err(|(secret, variable)| NakaError::Secret { secret, variable })?;
         let run_id = self.logger.run_id();
         let mut upstreams = Vec::new();
         for (id, server_config) in &self.config.servers {
@@ -195,7 +200,9 @@ impl Proxy {
                     server_config.launch_line(run_id, id).join(" ")
                 ),
             );
-            match Upstream::start(id, server_config, run_id).await {
+            let env = secrets.server_env(server_config);
+            match Upstream::start(id, server_config, run_id, &env, secrets.source_variables()).await
+            {
                 Ok(upstream) => {
                     self.logger.info(
                         "proxy.server.ready",
@@ -507,6 +514,9 @@ impl Proxy {
             for (session, step) in steps {
                 match step {
                     Step::ToAgent(line) => {
+                        // A server might echo a token back: the agent (and
+                        // the model) get the mask, never the value.
+                        let line = secrets.mask(&line);
                         if let Mode::Stdio = mode {
                             write_line(&mut stdout, &line).await;
                         } else if let Some(open) = waiters.get_mut(&session) {
@@ -532,6 +542,8 @@ impl Proxy {
                         {
                             record.agent = Some(gateway.agent().to_string());
                         }
+                        // Secrets never reach the log either.
+                        record.line = secrets.mask(&record.line);
                         // A failed log write shouldn't cut the agent off.
                         if let Err(e) = log.write(&record).await {
                             self.logger.error(
