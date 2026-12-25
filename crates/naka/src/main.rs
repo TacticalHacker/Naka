@@ -6,6 +6,7 @@
 //!
 //! ```text
 //! naka <config file>                     run the proxy, starting the servers in the file
+//! naka serve <config file>               the same, for agents connecting over HTTP
 //! naka replay [log file | config file]   show the replay page
 //! ```
 
@@ -23,6 +24,7 @@ const REPLAY_PORT: u16 = 7878;
 
 const USAGE: &str = "usage:
   naka <config file>                     run the proxy, starting the servers in the file
+  naka serve <config file>               the same, for agents connecting over HTTP with keys
   naka replay [log file | config file]   show the replay page";
 
 // `#[tokio::main]` sets up Tokio's async runtime and runs `main` inside it.
@@ -65,7 +67,12 @@ async fn main() -> ExitCode {
         };
     }
 
-    let [config_path] = args.as_slice() else {
+    // `naka serve <config>`: HTTP instead of stdin and stdout.
+    let (serve, rest) = match args.as_slice() {
+        [command, rest @ ..] if command == "serve" => (true, rest),
+        rest => (false, rest),
+    };
+    let [config_path] = rest else {
         // Before this version, the server's command came after the config
         // path. Say where it lives now, instead of a bare usage message.
         if args.len() > 1 {
@@ -94,7 +101,12 @@ async fn main() -> ExitCode {
     };
 
     let proxy = Proxy::new(config, PathBuf::from(config_path), logger.clone());
-    match proxy.run().await {
+    let result = if serve {
+        proxy.serve().await
+    } else {
+        proxy.run().await
+    };
+    match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             logger.error("naka.proxy.failed", &format!("[{e}]"));

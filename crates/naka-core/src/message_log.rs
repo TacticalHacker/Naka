@@ -78,6 +78,10 @@ pub enum Approval {
 /// against the struct's types both ways.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LogEntry {
+    /// Which agent the message was for, in `naka serve` (HTTP), where
+    /// several agents share one run. Left out over stdio.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
     /// Which run of Naka this came from: the time that run started, in
     /// milliseconds since 1970. Every run adds to the same file, so this is
     /// how the replay page tells runs apart.
@@ -152,6 +156,8 @@ pub struct Record {
     pub tool: Option<String>,
     pub call_id: Option<u64>,
     pub approval: Option<Approval>,
+    /// The agent, in `naka serve`; set by the proxy, not the gateway.
+    pub agent: Option<String>,
 }
 
 impl Record {
@@ -176,6 +182,7 @@ impl Record {
             tool: None,
             call_id: None,
             approval: None,
+            agent: None,
         }
     }
 }
@@ -202,6 +209,7 @@ impl LogWriter {
         // `clone` copies the strings out of the record: the entry needs its
         // own copies, and the caller keeps the record.
         let entry = LogEntry {
+            agent: record.agent.clone(),
             session: self.session,
             at_ms: now_ms(),
             direction: record.direction,
@@ -234,6 +242,7 @@ impl LogWriter {
             "naka_version": env!("CARGO_PKG_VERSION"),
         });
         let entry = LogEntry {
+            agent: None,
             session: self.session,
             at_ms: now_ms(),
             direction: Direction::SessionStart,
@@ -264,6 +273,7 @@ mod tests {
     #[test]
     fn a_blocked_entry_round_trips_through_json() {
         let entry = LogEntry {
+            agent: None,
             session: 1,
             at_ms: 2,
             direction: Direction::Blocked,
@@ -289,6 +299,7 @@ mod tests {
     #[test]
     fn a_forwarded_entry_leaves_out_empty_fields() {
         let entry = LogEntry {
+            agent: None,
             session: 1,
             at_ms: 2,
             direction: Direction::AgentToServer,

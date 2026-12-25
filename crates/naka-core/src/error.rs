@@ -47,6 +47,15 @@ pub enum NakaError {
 
     /// Anything else that went wrong reading or writing, such as the
     /// replay page's network port being taken.
+    /// `naka serve`: an agent's `key_env` names a variable that isn't set,
+    /// or holds a key too short to be safe.
+    #[error(
+        "agent [{agent}] needs a key of at least 16 characters in the environment variable [{variable}]"
+    )]
+    Key { agent: String, variable: String },
+    /// `naka serve` with no agent that has a key: nobody could connect.
+    #[error("naka serve needs at least one [[agents]] block with key_env, so agents can sign in")]
+    NoKeys,
     #[error(transparent)]
     Io(#[from] std::io::Error),
 }

@@ -34,7 +34,9 @@
 //! That keeps every decision here testable with plain strings, no processes
 //! or pipes needed.
 
+use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap};
+use std::rc::Rc;
 
 use serde_json::{Value, json};
 
@@ -131,7 +133,13 @@ pub struct Gateway {
     /// approval_timeout_minutes`.
     approval_timeout_ms: u64,
     /// Counts recent calls, for `[[agents.rate_limits]]`.
-    limiter: RateLimiter,
+    ///
+    /// `Rc<RefCell<..>>` so several gateways (one per HTTP session) can
+    /// share one limiter, and limits count per agent, not per connection.
+    /// `Rc` shares ownership (like a reference in Java); `RefCell` lets the
+    /// owners change it, with the borrow rules checked while running
+    /// instead of while compiling. Fine here: everything runs on one thread.
+    limiter: Rc<RefCell<RateLimiter>>,
 }
 
 impl Gateway {
@@ -153,8 +161,26 @@ impl Gateway {
             held: HashMap::new(),
             clock,
             approval_timeout_ms,
-            limiter: RateLimiter::new(),
+            limiter: Rc::new(RefCell::new(RateLimiter::new())),
         }
+    }
+
+    /// The agent this gateway checks calls for.
+    pub fn agent(&self) -> &str {
+        &self.agent
+    }
+
+    /// Uses `limiter` instead of this gateway's own, so several sessions of
+    /// one agent share their limits.
+    pub fn share_limiter(&mut self, limiter: Rc<RefCell<RateLimiter>>) {
+        self.limiter = limiter;
+    }
+
+    /// Starts this gateway's call numbers at `first`. In `naka serve`, each
+    /// session gets its own range, so the proxy can tell from a server's
+    /// answer which session it belongs to.
+    pub fn start_call_ids_at(&mut self, first: u64) {
+        self.next_call_id = first;
     }
 
     /// Checks this agent's rate limits for `route`. With `count` true, a
@@ -170,10 +196,16 @@ impl Gateway {
             }
         }
         let key = route.rule_key();
+        // `borrow_mut` opens the RefCell for changes until the end of this
+        // statement.
         if count {
-            self.limiter.take(&self.agent, limits, &key, now)
+            self.limiter
+                .borrow_mut()
+                .take(&self.agent, limits, &key, now)
         } else {
-            self.limiter.check(&self.agent, limits, &key, now)
+            self.limiter
+                .borrow_mut()
+                .check(&self.agent, limits, &key, now)
         }
     }
 
@@ -862,6 +894,7 @@ mod tests {
             needs_approval: vec!["memory/create_entities".to_string()],
             path_rules: vec![],
             rate_limits: Vec::new(),
+            key_env: None,
         }];
         Gateway::new(tools, rules, "claude", Box::new(clock), TEN_MINUTES)
     }

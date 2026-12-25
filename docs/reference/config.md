@@ -33,9 +33,10 @@ Then it starts each server, in server ID order, and asks for its tools. It refus
 
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `agent` | string | `"claude"` | The `[[agents]]` block every call is checked against, until agents get their own keys (milestone 2). There must be a block with this name. |
+| `agent` | string | `"claude"` | Over stdio (`naka naka.toml`), the `[[agents]]` block every call is checked against. There must be a block with this name. `naka serve` ignores it: each agent signs in with its own key. |
 | `log_file` | string | `/tmp/naka.log` (`naka.log` in the temp folder on Windows) | Where every message is logged. A leading `~/` means your home folder. `naka replay naka.toml` opens this file. |
 | `approval_timeout_minutes` | whole number, 1 to 1440 | `10` | How long a held call waits for your OK before Naka refuses it. |
+| `listen` | `address:port` | `"127.0.0.1:8787"` | Where `naka serve` listens. Keep `127.0.0.1` unless agents on other computers need it, and then put Naka behind an HTTPS proxy: Naka itself speaks plain HTTP. |
 
 ```toml
 [naka]
@@ -106,9 +107,10 @@ A boxed server starts a little slower, more so on a Mac, where Docker runs in a 
 
 | Key | Type | Required | Meaning |
 | --- | --- | --- | --- |
-| `agent` | string | Yes | The agent's name. Until agents get their own identity (milestone 2), Naka checks every call as the agent named in `[naka] agent` (`claude` by default), so you need a block with that name. |
+| `agent` | string | Yes | The agent's name. Over stdio, Naka checks every call as the agent named in `[naka] agent` (`claude` by default), so you need a block with that name. Over HTTP, the key decides. |
 | `allowed_tools` | list of strings | Yes | Tools the agent may call, each as `<server ID>/<tool>`, such as `files/list_directory`. |
 | `needs_approval` | list of strings | No (default empty) | Tools that need a person's OK, named the same way. See [Approvals](#approvals). |
+| `key_env` | string | Only for `naka serve` | The name of an environment variable holding this agent's key, at least 16 characters. The key itself never goes in `naka.toml`. `naka serve` refuses to start if the variable isn't set. |
 
 Example:
 
@@ -166,6 +168,22 @@ per_minutes = 60
 | `per_minutes` | number, 1 to 1440 | How long the window is. It slides: a call stops counting `per_minutes` after it ran. |
 
 A call over a limit is denied before it reaches the server, and the replay page names the limit (`agent "claude" › rate_limits #1`). Only calls that run are counted: denied calls aren't. A held call over its limit is refused without asking you. Counts start again from zero each time Naka starts.
+
+## Over HTTP: `naka serve`
+
+`naka serve naka.toml` starts the same servers, with the same checks, but agents connect over HTTP (MCP's Streamable HTTP transport) at `http://<listen>/mcp` instead of starting Naka themselves. Several agents can connect at once, each with its own key, and each sees only its own tools:
+
+```bash
+export NAKA_KEY_CLAUDE="$(openssl rand -hex 24)"
+naka serve naka.toml
+claude mcp add --transport http naka http://127.0.0.1:8787/mcp --header "Authorization: Bearer $NAKA_KEY_CLAUDE"
+```
+
+- Every request needs `Authorization: Bearer <key>`. A missing or wrong key gets `401`.
+- `initialize` opens a session (the `Mcp-Session-Id` header). Only the agent that opened a session can use it.
+- A request from a web page (an `Origin` header that isn't this computer) gets `403`, so a site you visit can't reach your Naka.
+- Rate limits count per agent, across all of its sessions.
+- Ctrl-C stops Naka and its servers.
 
 ## Tool names
 

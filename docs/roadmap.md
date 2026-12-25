@@ -42,7 +42,7 @@ Proposed tasks:
 
 - [x] Cargo workspace, CI (build, test, lint, format). CI runs on every pull request ([.github/workflows/ci.yml](../.github/workflows/ci.yml)).
 - [x] Build and run natively on Windows as well as macOS and Linux (see [contributing.md](contributing.md#windows)). CI checks Linux only.
-- [ ] Accept connections from an MCP client. Works over stdio; Streamable HTTP later.
+- [x] Accept connections from an MCP client, over stdio (`naka naka.toml`) or Streamable HTTP (`naka serve naka.toml`)
 - [x] Connect to several upstream MCP servers from a config file (`[servers.<id>]` in `naka.toml`)
 - [x] Merge their tool lists into one, with names that can't clash (`<server ID>__<tool>`, [ADR 0006](decisions/0006-tool-naming.md))
 - [x] Forward each tool call to the right server and return the result
@@ -59,8 +59,8 @@ Proposed tasks:
 Proposed tasks:
 
 - [x] **Approvals:** a `needs_approval` call waits for a person to say yes or no, instead of being refused. Naka asks in the agent's app (MCP elicitation, which Claude Code shows as a question), as Roshan chose on Dec 23; the replay page shows the decision. Answering from elsewhere (Slack, the replay page) may come later.
-- [ ] Agent identity (for example, a key per agent)
-- [ ] Per-agent allow-list of servers and tools, deny by default. Works for one agent (`[[agents]]` in `naka.toml`), naming tools as `<server ID>/<tool>`; tools the agent can't use are hidden from its tool list.
+- [x] Agent identity: a key per agent over HTTP (`key_env`)
+- [x] Per-agent allow-list of servers and tools, deny by default (`[[agents]]` in `naka.toml`), naming tools as `<server ID>/<tool>`; tools the agent can't use are hidden from its tool list. Over HTTP, each agent gets its own.
 - [x] Path rules: limit file tools to folders and refuse names like `.env` (done early; see the [config reference](reference/config.md))
 - [ ] Secrets stored by Naka and added to upstream requests
 - [x] Per-agent, per-tool rate limits (`[[agents.rate_limits]]`)
