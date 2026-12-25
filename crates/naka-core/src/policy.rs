@@ -30,7 +30,7 @@ pub enum PolicyError {
 /// `Deserialize` lets serde build this struct straight from the config file.
 /// In `naka.toml` each `[[agents]]` block becomes one `AgentRule`, and the
 /// TOML keys must match the field names below.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 // Refuse keys we don't know. Without this, a typo like `alowed_tools` would be
 // silently ignored and the agent would quietly lose its allow-list. Serde
 // ignores unknown keys by default (like Jackson with FAIL_ON_UNKNOWN_PROPERTIES
@@ -51,6 +51,10 @@ pub struct AgentRule {
     /// is an `[[agents.rate_limits]]` block. Optional.
     #[serde(default)]
     pub rate_limits: Vec<RateLimit>,
+    /// For `naka serve`: the name of an environment variable that holds
+    /// this agent's key. The key itself never goes in naka.toml.
+    #[serde(default)]
+    pub key_env: Option<String>,
 }
 
 /// Checks one call. A known agent always gets a Decision;
@@ -190,6 +194,7 @@ mod tests {
                 deny_names: vec![],
             }],
             rate_limits: Vec::new(),
+            key_env: None,
         }]
     }
 

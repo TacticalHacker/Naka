@@ -50,7 +50,7 @@ impl Route {
 }
 
 /// Every tool from every server, under the names the agent sees.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub struct ToolTable {
     /// Agent-facing name -> where it really lives.
     routes: BTreeMap<String, Route>,

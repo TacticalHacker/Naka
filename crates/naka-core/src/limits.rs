@@ -10,7 +10,7 @@ use std::collections::{HashMap, VecDeque};
 use serde::Deserialize;
 
 /// One rate limit, as written in naka.toml.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RateLimit {
     /// Tools it covers, as `server/tool`. `"*"` covers every tool.

@@ -26,7 +26,7 @@ use serde_json::Value;
 
 /// One path rule: which tools it covers, which of their arguments hold
 /// paths, and where those paths may point.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PathRule {
     /// Tools this rule applies to, by the server's own tool names.

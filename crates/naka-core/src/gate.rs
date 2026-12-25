@@ -218,6 +218,7 @@ mod tests {
             needs_approval: vec!["files/write_file".to_string()],
             path_rules: vec![],
             rate_limits: Vec::new(),
+            key_env: None,
         }]
     }
 

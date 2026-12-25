@@ -59,6 +59,8 @@ pub struct NakaSettings {
     /// How long a held call waits for the person's OK before Naka refuses
     /// it, in minutes.
     pub approval_timeout_minutes: u64,
+    /// Where `naka serve` listens for agents over HTTP, as `address:port`.
+    pub listen: String,
 }
 
 /// The values a missing `[naka]` key gets.
@@ -72,6 +74,7 @@ impl Default for NakaSettings {
             agent: "claude".to_string(),
             log_file: None,
             approval_timeout_minutes: 10,
+            listen: "127.0.0.1:8787".to_string(),
         }
     }
 }
