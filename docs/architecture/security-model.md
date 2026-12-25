@@ -2,7 +2,7 @@
 
 > Status: Draft · Last updated: 2026-12-25
 
-**Proposed.** Naka is a security tool, so we write down early what it should protect against and what it can't. This keeps promises honest and guides design choices. Update it whenever the design changes.
+Naka is a security tool, so we write down what it should protect against and what it can't. This keeps promises honest and guides design choices. Update it whenever the design changes.
 
 ## What we protect
 
@@ -35,7 +35,7 @@ Being clear about these avoids false confidence:
 
 ## What the code does today
 
-Early milestone 1 behaviour, kept here so the promises above aren't mistaken for what runs now:
+What the code does now, in detail. Where this list and the table above differ, this list is what runs:
 
 - **Naka never sees the conversation.** Only tool calls and their results pass through it, never the user's prompts or the model's replies.
 - **Fail closed on what it can't read.** A message from the agent that isn't valid JSON, isn't a single JSON object, or is a tool call with no tool name is refused with a JSON-RPC error. It never reaches the server.
