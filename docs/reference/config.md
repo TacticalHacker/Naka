@@ -148,6 +148,25 @@ allow_under = ["~/Documents/Workspace"]
 deny_names = [".env", ".env.*", "*.pem", "*.key", ".ssh", ".aws"]
 ```
 
+### `[[agents.rate_limits]]`
+
+Caps how often the agent may call some tools. Optional; an agent can have several.
+
+```toml
+[[agents.rate_limits]]
+tools = ["files/write_file", "files/move_file"]   # or ["*"] for every tool
+calls = 20
+per_minutes = 60
+```
+
+| Key | Type | Meaning |
+| --- | --- | --- |
+| `tools` | list of `server/tool`, or `"*"` | Which tools this limit counts. Each listed tool counts toward the same total. |
+| `calls` | number, 1 or more | How many calls the window allows |
+| `per_minutes` | number, 1 to 1440 | How long the window is. It slides: a call stops counting `per_minutes` after it ran. |
+
+A call over a limit is denied before it reaches the server, and the replay page names the limit (`agent "claude" › rate_limits #1`). Only calls that run are counted: denied calls aren't. A held call over its limit is refused without asking you. Counts start again from zero each time Naka starts.
+
 ## Tool names
 
 Two servers can have tools with the same name, so each tool has two names ([ADR 0006](../decisions/0006-tool-naming.md)):

@@ -367,6 +367,25 @@ impl Config {
                     .validate(&rule.allowed_tools)
                     .map_err(|problem| format!("agent `{}`: {problem}", rule.agent))?;
             }
+            for limit in &rule.rate_limits {
+                if limit.tools.is_empty() {
+                    return Err(format!(
+                        "agent `{}`: a rate limit needs at least one tool in `tools` (or \"*\")",
+                        rule.agent
+                    ));
+                }
+                for tool in &limit.tools {
+                    if tool != "*" {
+                        self.check_tool_key(&rule.agent, "rate_limits.tools", tool)?;
+                    }
+                }
+                if limit.calls == 0 || limit.per_minutes == 0 || limit.per_minutes > 1440 {
+                    return Err(format!(
+                        "agent `{}`: a rate limit needs `calls` of at least 1 and `per_minutes` from 1 to 1440",
+                        rule.agent
+                    ));
+                }
+            }
         }
         Ok(())
     }

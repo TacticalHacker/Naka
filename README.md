@@ -62,8 +62,9 @@ For every tool call, Naka will eventually:
 | Optional Docker sandbox per server: it sees only the folders you list, with no network unless you allow it | |
 | Path rules: limit file tools to certain folders, and never touch names like `.env` | A key per agent, and secrets kept in Naka |
 | Fails closed: anything Naka can't read is refused, never passed on | gVisor as a stronger sandbox, on Linux |
-| Every message logged as JSON lines, in `/tmp/naka.log` (`%TEMP%\naka.log` on Windows) or the file you set in `[naka] log_file` | Rate limits, and rules as WASM plugins |
+| Every message logged as JSON lines, in `/tmp/naka.log` (`%TEMP%\naka.log` on Windows) or the file you set in `[naka] log_file` | Rules as WASM plugins |
 | `naka replay`: a local page showing each call, which server it was for, who decided, why, and which rule | |
+| Rate limits per agent and tool, in `naka.toml` | |
 
 ## Quick start
 

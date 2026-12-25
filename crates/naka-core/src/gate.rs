@@ -217,6 +217,7 @@ mod tests {
             allowed_tools: vec!["files/list_directory".to_string()],
             needs_approval: vec!["files/write_file".to_string()],
             path_rules: vec![],
+            rate_limits: Vec::new(),
         }]
     }
 
