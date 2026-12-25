@@ -121,7 +121,7 @@
       <li><span class="badge denied">denied</span> Naka stopped it. The server never saw the call. The card says which rule stopped it and why.</li>
       <li><span class="badge held">held</span> The tool needs a person's OK (<code>needs_approval</code>). Naka asks you in the agent's app, such as Claude Code. If you allow it, the card turns <span class="badge allowed">allowed</span> and says so; if you decline, close the question or don't answer within 10 minutes, it stays held and Naka refuses it. Apps that can't show questions get a refusal straight away.</li>
       <li><span class="badge invalid">invalid</span> The message wasn't a valid tool call, so Naka refused it before checking any rule.</li>
-      <li><span class="server-error">Server said no</span> Naka allowed the call, but the server itself refused or failed. That decision was the server's, not Naka's.</li>
+      <li><span class="server-error">Server said no</span> Naka allowed the call, but the server itself refused or failed. That decision was the server's, not Naka's. If the server runs in a sandbox, the card says so: the box may be what stopped it ("blocked by the box"), for example when a file sits in a folder the box hides.</li>
     </ul>
     <p>"Rule" names the part of <code>naka.toml</code> that decided, for example <code>agent "claude" › allowed_tools</code> is the <code>allowed_tools</code> list in the <code>[[agents]]</code> block whose <code>agent</code> is <code>"claude"</code>.</p>
     <p>Your agent sees each tool as <code>&lt;server&gt;__&lt;tool&gt;</code>, such as <code>files__read_text_file</code>. Cards show the server and the tool's own name separately.</p>
@@ -173,6 +173,26 @@ function parties(session) {
   };
 }
 
+// The settings Naka logged for a server at start-up, if any.
+function serverInfo(session, id) {
+  return (session.servers || []).find((s) => s.id === id) || null;
+}
+
+// A box's name as people write it.
+function boxName(kind) {
+  return { docker: "Docker" }[kind] || kind;
+}
+
+// One sentence on a server's box, for the run strip.
+function boxText(server) {
+  if (!server.sandbox) return "No sandbox: it could reach everything your user account can.";
+  const network = server.sandbox_network === "bridge" ? "with internet access" : "with no network";
+  const folders = server.sandbox_folders && server.sandbox_folders.length
+    ? "seeing only " + server.sandbox_folders.join(", ")
+    : "seeing no folders of yours";
+  return "In a " + boxName(server.sandbox) + " box (" + server.sandbox_image + "), " + network + ", " + folders + ".";
+}
+
 // The server a call went to: its ID from naka.toml if the log has it
 // (Naka 0.1 with several servers), otherwise the older single-server name.
 function serverName(call, session) {
@@ -211,9 +231,14 @@ function story(call, session) {
   if (call.status === "allowed") {
     add(call.approval === "allowed" ? "Naka then passed it to " : "Naka allowed it and passed it to ");
     add(serverName(call, session), true);
+    const info = serverInfo(session, call.server);
     if (call.server_error) {
       add(", but the server said no: ");
       line.append(el("span", "server-error", firstLine(call.server_error)));
+      // Naka can't see inside the box, so it can't be sure; say what it knows.
+      if (info && info.sandbox) {
+        add(". This server runs in a " + boxName(info.sandbox) + " box, so the box may be what stopped it, for example a folder the box doesn't let it see.");
+      }
     } else if (call.response_at_ms !== null) {
       // For an allowed held call, time the server from when you allowed it.
       const sent = call.approval_at_ms !== null ? call.approval_at_ms : call.at_ms;
@@ -291,7 +316,7 @@ function renderRun(session) {
     // naka.toml, its own name, how many tools it listed, and its command.
     const stack = el("div", "stack");
     for (const server of session.servers) {
-      const about = server.tools + " tools. Started with: " + server.command;
+      const about = server.tools + " tools. " + boxText(server) + " Started with: " + server.command;
       stack.append(box('MCP server "' + server.id + '"', server.server || "no name given", about));
     }
     run.append(stack);

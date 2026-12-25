@@ -20,7 +20,7 @@
 | Runaway agent | A loop calls a paid API 4,000 times | Per-agent, per-tool rate limits |
 | "Who did this?" | A file deleted at 2 AM, nobody knows how | Audit log with agent, tool, inputs, result |
 | A buggy or malicious rule plugin | A plugin hangs or tries to read files | WASM sandbox with no file or network access by default, time and memory limits, deny on failure |
-| A buggy or hostile MCP server | A file server allowed one folder reads others, or sends data to the internet | Optional sandbox per server, limiting its folders and network ([ADR 0009](../decisions/0009-scope-and-sandbox.md), proposed) |
+| A buggy or hostile MCP server | A file server allowed one folder reads others, or sends data to the internet | Optional Docker sandbox per server, limiting its folders and network ([ADR 0009](../decisions/0009-scope-and-sandbox.md), proposed; Docker works today) |
 | Sensitive data sent to the model | A tool result contains card numbers | Plugins that mask results (later milestone) |
 
 ## What Naka does not protect against
@@ -30,7 +30,7 @@ Being clear about these avoids false confidence:
 - **Agents that bypass Naka.** If an agent has another route to a server, or its own tokens, Naka can't see or stop those calls. Naka only helps when it is the only path. For example, Claude Code's built-in file reading and shell tools never go through Naka.
 - **Allowed but harmful actions.** If a tool is allowed, Naka can't judge whether a particular use of it is wise, beyond the rules you write.
 - **A compromised Naka host.** Anyone with control of the machine running Naka can read its secrets and change its rules.
-- **Bad upstream servers.** Naka doesn't make an untrustworthy MCP server safe. It can limit what agents send to it and log what comes back. The planned sandbox will also limit what the server itself can reach, but only for servers that use it.
+- **Bad upstream servers.** Naka doesn't make an untrustworthy MCP server safe. It can limit what agents send to it and log what comes back. The sandbox also limits what the server itself can reach, but only for servers that use it.
 - **The model's own reasoning.** Naka looks at tool calls, not at what the model says in chat.
 
 ## What the code does today
@@ -50,6 +50,7 @@ Early milestone 1 behaviour, kept here so the promises above aren't mistaken for
 - **The log is not safe to share.** `/tmp/naka.log` (`%TEMP%\naka.log` on Windows) holds every message in full, as JSON lines (plus, at the start of each run, the agent name, the config file's path and the command that started each server), including file names, file contents and any secrets a tool returns. It isn't the audit log yet, nothing is masked, and the file gets the system's default permissions, so other users on the same machine may be able to read it. On Windows `%TEMP%` is inside your own user folder, so by default only you and administrators can read it.
 - **The replay page is local only.** `naka replay` listens on 127.0.0.1, has no login, and shows the whole log. The page puts all log data on screen as plain text, never as HTML, so a tool result can't run code in your browser.
 - **Server replies aren't checked.** Answers to tool calls pass back to the agent unchanged, apart from the id. Every tool a server lists is shown to the agent, even ones its rules don't allow; calling those is refused.
+- **Sandbox (optional, Docker).** A server with `sandbox = "docker"` runs in a container that sees only its `sandbox_folders`, has no network unless `sandbox_network = "bridge"`, and has every Linux capability dropped with `no-new-privileges`. It still runs as the image's user and can write to the folders it sees, and Docker itself runs with wide rights on your machine. A container is a strong fence, not a perfect one: a hole in the kernel could let a server out, which gVisor (later) makes harder. Naka removes the container when it stops; if Naka is killed outright, the container still stops once its input closes. Every server without a sandbox gets a start-up warning.
 - **Every server starts with Naka.** Servers run as Naka's child programs, with Naka's user and environment, and stop when Naka stops. If one fails to start, Naka refuses to start.
 
 ## Rules for contributors

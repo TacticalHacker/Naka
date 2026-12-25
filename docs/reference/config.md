@@ -21,6 +21,7 @@ Naka reads and checks the whole file before it starts any server. It refuses to 
 - a server ID isn't 1 to 20 lowercase letters, digits and hyphens
 - two `[[agents]]` blocks have the same `agent` name
 - a rule names a tool without its server (`read_text_file` instead of `files/read_text_file`), or on a server that has no `[servers.<id>]` table
+- a server has `sandbox_` keys but no `sandbox` line, or `sandbox` without `sandbox_image`, or a sandbox folder that doesn't start with `/` or `~/`
 - a path rule is empty, has an `allow_under` folder that isn't a full path (`/work`, or `C:\work` on Windows) and doesn't start with `~/`, or covers a tool that isn't in `allowed_tools`
 
 Then it starts each server, in server ID order, and asks for its tools. It refuses to start if a server can't be started, doesn't finish its start-up within 2 minutes, or if two tools would get the same name (see [Tool names](#tool-names)).
@@ -33,8 +34,12 @@ Then it starts each server, in server ID order, and asks for its tools. It refus
 | --- | --- | --- | --- |
 | `command` | string | Yes | The program to run, such as `pnpm`. On Windows, a name with no extension is also looked for with each extension in `PATHEXT`, so `pnpm` finds `pnpm.cmd`. |
 | `args` | list of strings | No (default empty) | Its arguments. A leading `~/` (or a lone `~`) is turned into your home folder, since Naka runs the program directly, without a shell to do it. The home folder is `HOME`, or `USERPROFILE` on Windows, where `~\` works too. |
+| `sandbox` | string | No | `"docker"` runs the server inside a Docker container. Leave it out to run the server straight on your computer. See [Sandbox](#sandbox). |
+| `sandbox_image` | string | With `sandbox` | The Docker image that has the server installed. |
+| `sandbox_folders` | list of strings | No (default empty) | The only folders the boxed server can see. Start each with `/` or `~/`. Not on Windows yet. |
+| `sandbox_network` | string | No (default `"none"`) | `"none"`: no network at all. `"bridge"`: Docker's usual network, with internet access. |
 
-Each server runs as Naka's child program, with Naka's environment, and stops when Naka stops.
+Each server runs as Naka's child program, with Naka's environment, and stops when Naka stops. At every start, Naka prints a warning for each server without a sandbox: it can reach everything your user account can.
 
 Example:
 
@@ -47,6 +52,35 @@ args = ["dlx", "@modelcontextprotocol/server-filesystem", "~/Documents"]
 command = "pnpm"
 args = ["dlx", "@modelcontextprotocol/server-memory"]
 ```
+
+### Sandbox
+
+A buggy or hostile server can do more than a call asks for, such as reading other files or sending data out. A sandbox limits what the server itself can reach ([ADR 0009](../decisions/0009-scope-and-sandbox.md)). It needs Docker, and is off unless you add the `sandbox` line.
+
+With `sandbox = "docker"`, Naka doesn't start `command` directly. It starts it inside a container from `sandbox_image`, with:
+
+- only the `sandbox_folders` visible, each at the same path as on your computer, so paths in tool calls mean the same on both sides
+- no network, unless `sandbox_network = "bridge"`
+- no special Linux powers (`--cap-drop ALL`, `no-new-privileges`)
+
+The container is named `naka-<run>-<server ID>` and removed when Naka stops. Naka's start-up line shows the full `docker run` command.
+
+The image must already contain the server, because the box has no network to download it. [`examples/sandbox/filesystem.Dockerfile`](../../examples/sandbox/filesystem.Dockerfile) builds one for the file server:
+
+```bash
+docker build -t naka-files -f examples/sandbox/filesystem.Dockerfile .
+```
+
+```toml
+[servers.files]
+command = "mcp-server-filesystem"
+args = ["~/Documents/Workspace"]
+sandbox = "docker"
+sandbox_image = "naka-files"
+sandbox_folders = ["~/Documents/Workspace"]
+```
+
+A boxed server starts a little slower, more so on a Mac, where Docker runs in a small virtual machine. The image's user may not be allowed to write to your folders on Linux, since files keep their owner's user number.
 
 ## `[[agents]]`
 

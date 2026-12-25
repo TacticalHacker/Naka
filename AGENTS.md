@@ -39,7 +39,7 @@ Claude Code users get the same approach from the `rust-learning` skill in `.clau
 | `.github/scripts/ci-summary.sh` | Turns the CI step results and `cargo test` output into that Markdown summary. Can be run locally; see the comment at its top. |
 | `Cargo.toml` | Cargo workspace. Every folder in `crates/` is a member. |
 | `crates/naka/` | The `naka` program. Only reads the command line and config, then calls `naka-core`. Keep it thin. |
-| `crates/naka-core/` | All the logic, as a library so it can be tested: `config` (reads `naka.toml`), `policy` (allow, deny or hold), `paths` (rules on file paths in a call), `router` (the merged tool list, and which server owns each tool), `gate` (judges one tool call), `gateway` (what to do with each message, including holding calls for approval, no I/O), `clock` (the `Clock` trait, so tests can control time), `upstream` (starts one server and does the MCP handshake with it, finding `npx.cmd` and the like on Windows), `proxy` (stdio plumbing and the main loop), `message_log` (one JSON line per message), `logger` (status lines on stderr, in the shared log format), `replay` (the `naka replay` page, whose HTML is in `assets/replay.html`), plus `audit` and `info`. |
+| `crates/naka-core/` | All the logic, as a library so it can be tested: `config` (reads `naka.toml`), `policy` (allow, deny or hold), `paths` (rules on file paths in a call), `router` (the merged tool list, and which server owns each tool), `sandbox` (the `docker run` command for a boxed server, and the guard that removes its container), `gate` (judges one tool call), `gateway` (what to do with each message, including holding calls for approval, no I/O), `clock` (the `Clock` trait, so tests can control time), `upstream` (starts one server and does the MCP handshake with it, finding `npx.cmd` and the like on Windows), `proxy` (stdio plumbing and the main loop), `message_log` (one JSON line per message), `logger` (status lines on stderr, in the shared log format), `replay` (the `naka replay` page, whose HTML is in `assets/replay.html`), plus `audit` and `info`. |
 | `naka.example.toml` | Example config. Copy it to `naka.toml`, which git ignores. |
 | `docs/README.md` | Map of all docs and the docs conventions. Read it first. |
 | `docs/vision.md` | Problem, users, goals, non-goals, use cases. |
@@ -49,6 +49,7 @@ Claude Code users get the same approach from the `rust-learning` skill in `.clau
 | `docs/architecture/security-model.md` | Threats handled and not handled. |
 | `docs/decisions/` | Decision records (ADRs). Accepted ones are binding. |
 | `docs/glossary.md` | Project vocabulary. Use these terms. |
+| `examples/sandbox/` | Dockerfiles for running MCP servers in Naka's sandbox, such as the file server. |
 | `docs/contributing.md` | Branching, commits, review, code style. |
 | `docs/assets/logo/` | The Naka logo as SVG files, with a short guide to using it. |
 

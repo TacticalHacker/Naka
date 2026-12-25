@@ -17,6 +17,17 @@
 command = "pnpm"
 args = ["dlx", "@modelcontextprotocol/server-filesystem", "~/Documents"]
 
+# Optional: run this server in a Docker box that sees only one folder and
+# has no network. Build the image first (see docs/reference/config.md):
+#   docker build -t naka-files -f examples/sandbox/filesystem.Dockerfile .
+# then use these lines in place of the two above:
+#
+# command = "mcp-server-filesystem"
+# args = ["~/Documents/Workspace"]
+# sandbox = "docker"
+# sandbox_image = "naka-files"
+# sandbox_folders = ["~/Documents/Workspace"]
+
 # A small knowledge graph the agent can save notes in and read back.
 [servers.memory]
 command = "pnpm"
