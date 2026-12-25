@@ -5,7 +5,6 @@
 
 use std::collections::{BTreeMap, HashSet};
 use std::ffi::OsStr;
-use std::fmt;
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
@@ -160,50 +159,32 @@ const MAX_SERVER_ID_LEN: usize = 20;
 /// returns `Result<T, E>`, and `E` is usually an enum like this one, listing
 /// every way it can fail. The caller must handle each case (or pass it on
 /// with `?`), so a failure can't slip past unnoticed.
-#[derive(Debug)]
+///
+/// The `#[error("...")]` lines come from the `thiserror` crate. Each one is
+/// the sentence Naka prints for that case, and `#[source]` marks the error
+/// underneath (Java's `getCause()`). Together they write the `Display` and
+/// `std::error::Error` code we used to write by hand: the same output, a
+/// third of the code. `{source}` in the text uses the inner error's own
+/// message, so toml's line and column come through.
+#[derive(Debug, thiserror::Error)]
 pub enum ConfigError {
     /// The file couldn't be read: missing, no permission, and so on.
+    #[error("could not read config file {}: {source}", path.display())]
     Read {
         path: PathBuf,
+        #[source]
         source: std::io::Error,
     },
     /// The file isn't valid TOML, or doesn't match the shape Naka expects.
+    #[error("config file {} is not valid:\n{source}", path.display())]
     Parse {
         path: PathBuf,
+        #[source]
         source: toml::de::Error,
     },
     /// The file parsed, but something in it doesn't make sense.
+    #[error("config file {} has a problem: {problem}", path.display())]
     Invalid { path: PathBuf, problem: String },
-}
-
-// The sentence Naka prints when it refuses to start. `{}` uses the inner
-// error's own Display, so toml's message (with line and column) comes through.
-impl fmt::Display for ConfigError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            ConfigError::Read { path, source } => {
-                write!(f, "could not read config file {}: {source}", path.display())
-            }
-            ConfigError::Parse { path, source } => {
-                write!(f, "config file {} is not valid:\n{source}", path.display())
-            }
-            ConfigError::Invalid { path, problem } => {
-                write!(f, "config file {} has a problem: {problem}", path.display())
-            }
-        }
-    }
-}
-
-// `source()` is the Rust version of Java's `getCause()`: it lets other code
-// walk down to the original io or toml error if it wants the details.
-impl std::error::Error for ConfigError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            ConfigError::Read { source, .. } => Some(source),
-            ConfigError::Parse { source, .. } => Some(source),
-            ConfigError::Invalid { .. } => None,
-        }
-    }
 }
 
 impl Config {

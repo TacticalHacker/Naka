@@ -3,6 +3,7 @@
 pub mod audit;
 pub mod clock;
 pub mod config;
+pub mod error;
 pub mod gate;
 pub mod gateway;
 pub mod info;

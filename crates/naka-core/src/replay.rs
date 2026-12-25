@@ -25,6 +25,7 @@ use axum::routing::get;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::error::NakaError;
 use crate::gate::Outcome;
 use crate::message_log::{Approval, Direction, LogEntry};
 
@@ -425,7 +426,7 @@ fn plain_message(entry: LogEntry) -> Event {
 ///
 /// It listens on 127.0.0.1 only, so other machines on your network can't
 /// open it. The log holds file names and contents, so keep it that way.
-pub async fn serve(log_path: PathBuf, port: u16) -> std::io::Result<()> {
+pub async fn serve(log_path: PathBuf, port: u16) -> Result<(), NakaError> {
     // An axum `Router` maps addresses to handler functions, like an Express
     // app (`app.get("/", handler)`) or a Spring `@RestController`.
     // `with_state` hands every handler a copy of the log path.
@@ -436,7 +437,8 @@ pub async fn serve(log_path: PathBuf, port: u16) -> std::io::Result<()> {
 
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await?;
     eprintln!("Naka replay: open http://127.0.0.1:{port} (Ctrl+C to stop)");
-    axum::serve(listener, app).await
+    axum::serve(listener, app).await?;
+    Ok(())
 }
 
 /// `GET /`: the page.

@@ -21,6 +21,18 @@ use serde_json::Value;
 /// The longest tool name every major AI model accepts (ADR 0006).
 const MAX_EXPOSED_LEN: usize = 64;
 
+/// Why a server's tools couldn't join the table. Naka refuses to start
+/// then, rather than guess (ADR 0006).
+#[derive(Debug, PartialEq, thiserror::Error)]
+pub enum ToolTableError {
+    #[error("server [{server}] listed a tool with no name")]
+    NoName { server: String },
+    #[error("tool [{name}] from server [{server}] is longer than {MAX_EXPOSED_LEN} characters")]
+    TooLong { name: String, server: String },
+    #[error("two tools would both be called [{name}]; rename a server ID in naka.toml")]
+    Clash { name: String },
+}
+
 /// Where a tool really lives.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Route {
@@ -56,23 +68,24 @@ impl ToolTable {
     /// sentence saying why) if a name is too long or would clash with a
     /// tool already in the table; ADR 0006 says Naka refuses to start then,
     /// rather than guess.
-    pub fn add_server(&mut self, server: &str, tools: &[Value]) -> Result<(), String> {
+    pub fn add_server(&mut self, server: &str, tools: &[Value]) -> Result<(), ToolTableError> {
         for tool in tools {
             let Some(name) = tool["name"].as_str() else {
-                return Err(format!("server [{server}] listed a tool with no name"));
+                return Err(ToolTableError::NoName {
+                    server: server.to_string(),
+                });
             };
             let exposed = exposed_name(server, name);
             if exposed.len() > MAX_EXPOSED_LEN {
-                return Err(format!(
-                    "tool [{exposed}] from server [{server}] is longer than {MAX_EXPOSED_LEN} characters"
-                ));
+                return Err(ToolTableError::TooLong {
+                    name: exposed,
+                    server: server.to_string(),
+                });
             }
             // `contains_key` before `insert`: a clash is an error, not an
             // overwrite. (A Java `Map.put` would silently replace the first.)
             if self.routes.contains_key(&exposed) {
-                return Err(format!(
-                    "two tools would both be called [{exposed}]; rename a server ID in naka.toml"
-                ));
+                return Err(ToolTableError::Clash { name: exposed });
             }
             self.routes.insert(
                 exposed.clone(),
@@ -189,7 +202,12 @@ mod tests {
         let error = table
             .add_server("s", &[json!({ "name": "a.b" }), json!({ "name": "a_b" })])
             .unwrap_err();
-        assert!(error.contains("s__a_b"), "{error}");
+        assert_eq!(
+            error,
+            ToolTableError::Clash {
+                name: "s__a_b".to_string()
+            }
+        );
     }
 
     #[test]
