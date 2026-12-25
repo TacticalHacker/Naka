@@ -139,7 +139,7 @@ Every config key is described in the [config reference](docs/reference/config.md
 
 ## How you'll get it
 
-Naka will ship as one small program: no Rust, database or extra service needed to run it. You run your own copy; we don't run a hosted Naka ([ADR 0008](docs/decisions/0008-self-hosted-only.md)). The plan is ready-made downloads for Mac, Linux and Windows on GitHub Releases with a one-line install script, a Homebrew tap, and `cargo install naka`, with a Docker image later for teams. Nothing is published yet. Details are in [docs/infra.md](docs/infra.md).
+Naka will ship as one small program: no Rust, database or extra service needed to run it. You run your own copy; we don't run a hosted Naka ([ADR 0008](docs/decisions/0008-self-hosted-only.md)). The plan is ready-made downloads for Mac, Linux and Windows on GitHub Releases with a one-line install script, a Homebrew tap, and `cargo install naka`, with a Docker image later for teams. The release setup is ready (dist, [ADR 0010](docs/decisions/0010-releases-with-dist.md)), but nothing is published yet: the maintainers publish by pushing a version tag. Details are in [docs/infra.md](docs/infra.md).
 
 ## Who it's for
 

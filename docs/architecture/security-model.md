@@ -60,4 +60,4 @@ Early milestone 1 behaviour, kept here so the promises above aren't mistaken for
 
 - Never log secrets. Mask them before anything is written to the audit log or debug output.
 - Any new feature that touches identity, secrets, policy or plugins updates this page in the same pull request.
-- Report security problems privately to the maintainers, not in a public issue. (A `SECURITY.md` will be added before the first release.)
+- Report security problems privately to the maintainers, not in a public issue: see [SECURITY.md](../../SECURITY.md).

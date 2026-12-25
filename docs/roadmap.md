@@ -96,7 +96,7 @@ Proposed tasks:
 
 - [ ] Web page that lists sessions and replays each call in order. An early local version exists: `naka replay` shows each call, who decided, why and which rule (see [contributing.md](contributing.md#see-the-replay-page)).
 - [ ] Five-minute quick-start guide, tested by someone who hasn't seen the project
-- [ ] Release binaries for macOS, Linux and Windows, plus Homebrew and crates.io (plan in [infra.md](infra.md); tool chosen in [ADR 0010](decisions/0010-releases-with-dist.md))
+- [x] Release binaries for macOS, Linux and Windows, plus crates.io: set up with dist ([ADR 0010](decisions/0010-releases-with-dist.md)); a maintainer publishes by pushing a version tag ([infra.md](infra.md#how-to-release-for-the-maintainers)). Homebrew needs a tap repo first.
 - [ ] Launch post
 - [ ] Tactical Hacker demo video showing use cases 2 and 6
 
